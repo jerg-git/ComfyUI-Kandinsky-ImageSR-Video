@@ -2,7 +2,7 @@
 import argparse, datetime, shutil
 from pathlib import Path
 
-PROFILES=('kandinsky_production_profile_v1.json','kandinsky_production_pending_v1.json','kandinsky_production_universal_fp8_v1.json','kandinsky_production_universal_fp16_v1.json')
+PROFILES=('kandinsky_production_profile_v1.json','kandinsky_production_pending_v1.json','kandinsky_production_universal_fp8_v1.json','kandinsky_production_universal_fp16_v1.json','kandinsky_sm8_profiles','kandinsky_portable_choices','kandinsky_portable_profiles')
 ENGINES=('kandinsky_rtx_cache','kandinsky_compile_cache')
 DEPENDENCIES=('kandinsky_private_runtime','kandinsky_sage_wheels')
 

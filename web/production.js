@@ -5,7 +5,7 @@ import { app } from '../../scripts/app.js';
 app.registerExtension({
     name: 'Kandinsky.ImageSR.UniversalControls',
     async beforeRegisterNodeDef(nodeType, nodeData) {
-        if (!['KandinskyImageSRUniversal', 'KandinskyImageSRPortablePreview'].includes(nodeData.name)) return;
+        if (!['KandinskyImageSRUniversal', 'KandinskyImageSRPortablePreview', 'NativeAttentionTest'].includes(nodeData.name)) return;
         const created = nodeType.prototype.onNodeCreated;
         const configured = nodeType.prototype.onConfigure;
         function refresh(node) {
@@ -42,7 +42,7 @@ app.registerExtension({
         }
         nodeType.prototype.onNodeCreated = function (...args) {
             const result = created?.apply(this, args);
-            const labels = {fps_mode:'Frame rate',custom_fps:'Custom FPS',upscale_by:'Upscale factor',output_size:'Output resolution',target_height:'Output height',target_policy:'Target processing',custom_height:'Custom output height (px)',creativity:'Creativity',overlap_preset:'Upscale tile overlap (relative)',custom_overlap:'Custom overlap (fraction)',acceleration:'Acceleration',allow_dependency_setup:'Automatic dependency setup',decoder_precision:'Decoder precision',attention_backend:'Portable attention',native_attention_test:'Native attention test'};
+            const labels = {fps_mode:'Frame rate',custom_fps:'Custom FPS',upscale_by:'Upscale factor',output_size:'Output resolution',target_height:'Output height',target_policy:'Target processing',custom_height:'Custom output height (px)',creativity:'Creativity',overlap_preset:'Upscale tile overlap (relative)',custom_overlap:'Custom overlap (fraction)',acceleration:'Acceleration',allow_dependency_setup:'Automatic dependency setup',decoder_precision:'Decoder precision',attention_backend:'Portable attention',generate_report:'Generate diagnostic report',native_attention_test:'Native attention test'};
             for (const w of this.widgets || []) if (labels[w.name]) w.label = labels[w.name];
             for (const name of ['fps_mode', 'output_size', 'target_height', 'overlap_preset', 'acceleration']) {
                 const w = this.widgets?.find(w => w.name === name);

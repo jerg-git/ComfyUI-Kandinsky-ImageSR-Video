@@ -1,6 +1,7 @@
 """Hardware-adaptive production sessions; no mid-video backend switching."""
 import atexit, inspect, json, math, os, shutil, subprocess, sys, tempfile, time, hashlib
 from pathlib import Path
+from contextvars import ContextVar
 import torch
 from . import video as v
 from . import compile_cache as cc
@@ -18,9 +19,10 @@ PROFILE='kandinsky_production_profile_v1.json'
 PENDING='kandinsky_production_pending_v1.json'
 IDLE=180
 ACTIVE=None
+REPORT_REQUEST=ContextVar("kandinsky_report_request",default=False)
 
 def diagnostics_enabled():
-    return os.environ.get("KANDINSKY_VIDEO_DIAGNOSTICS", "").strip() == "1"
+    return REPORT_REQUEST.get() or os.environ.get("KANDINSKY_VIDEO_DIAGNOSTICS", "").strip() == "1"
 
 def atomic_json(path,value):
     path=Path(path)
@@ -37,7 +39,16 @@ def stamp(path):
 def source_hashes():
     here=Path(__file__).parent
     names=('native_video.py','segmented_sage.py','sage_backend.py','packed_replica.py','transformer_accel.py','quantized.py','pipeline_engine.py','frontier055.py','consolidation.py','production.py','production_worker.py','production_geometry.py','hardware.py','parallel_benchmark.py','rtx_runtime.py','private_runtime.py','setup_worker.py','sage_setup.py','production_controls.py','production_progress.py','spatial.py','lifecycle.py','production_transport.py','setup_progress.py','production_diagnostics.py','runtime_data/precision_policy.json','runtime_data/final_vae_policies.json','runtime_data/frozen_vae_assignments.json','runtime_data/strong_vae_assignments.json','universal_decoder.py','rtx_vae.py','fp8_vae.py','runtime_data/universal_decoder_v1.bin','full_graph_probe.py')
-    return {n:hashlib.sha256((here/n).read_bytes()).hexdigest() for n in names}
+    current={n:hashlib.sha256((here/n).read_bytes()).hexdigest() for n in names}
+    return report_only_identity(here,current,"native")
+
+def report_only_identity(here,current,kind):
+    # Exact full-map alias for this diagnostics-only update; changed neural or runtime code invalidates normally.
+    try:
+        aliases=json.loads((here/"runtime_data"/"alpha9a_report_identity.json").read_text(encoding="utf-8"))[kind]
+        if current==aliases["current"]:return aliases["previous"]
+    except (OSError,ValueError,KeyError,TypeError):pass
+    return current
 
 def user_dir(folder_paths):
     return Path(folder_paths.get_user_directory()) if callable(getattr(folder_paths,'get_user_directory',None)) else Path(folder_paths.get_output_directory()).parent/'user'
@@ -542,7 +553,7 @@ class KandinskyImageSRProduction:
             try:requeue=int(prompt[str(meta_batch.unique_id)]['inputs'].get('requeue',0))
             except (TypeError,KeyError,AttributeError,ValueError):raise RuntimeError('Cannot verify VHS requeue; restart with bundled workflow')
         owner=(id(meta_batch),uid)
-        sig=(id(model.patcher.model),id(vae.patcher.model),vae_checkpoint,fps,source_fps,str(device),geom,acceleration,strict_native,decoder_precision)
+        sig=(id(model.patcher.model),id(vae.patcher.model),vae_checkpoint,fps,source_fps,str(device),geom,acceleration,strict_native,decoder_precision,diagnostics_enabled())
         if requeue==0:
             if strict_native and size_mode=='Direct target':
                 v.log(f'Target {geom["output_hw"][1]}x{geom["output_hw"][0]} | ratio {geom["output_hw"][0]/geom["source_hw"][0]:.3f}x | automatic conditioning {geom["conditioning"]}x')
@@ -557,6 +568,7 @@ class KandinskyImageSRProduction:
                 report_root=Path(folder_paths.get_output_directory())/'kandinsky_imagesr_video_reports'
                 report_root.mkdir(parents=True,exist_ok=True)
                 state['report_root']=report_root
+                v.log('Diagnostic report enabled; local output: '+str(report_root))
                 diag.capture(state,'job_start')
             ACTIVE=state
             quantized=is_upstream_quantized(model,patcher)

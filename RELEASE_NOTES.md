@@ -1,8 +1,23 @@
+# v0.2.0-alpha9a — opt-in diagnostic reporting
+
+- Added Generate diagnostic report (default OFF) to the production node and sample workflow. Applies to native, SM8.x, portable and Safe mode; no launch-file changes needed. Existing environment override remains supported.
+- Report ZIPs are local; normal engine/qualification caches remain independent. No neural optimization changes. Exact alpha9 cache identities retained for the diagnostics-only update.
+- CPU/mock validation only; Ampere/Ada GPU acceleration remains experimental.
+
+# v0.2.0-alpha9 (experimental community/private test)
+
+- Independent isolated SM8.x acceleration: FP16 TensorRT VAE encode/decode, optional calibrated reduced decoder, INT8 FFNs, compatible CUDA graphs, GPU staging and attention alternatives.
+- Automatic selection requires actual accelerator execution, numerical output screening and a final matched warm renderer gain of at least 10%. Explicit fallback when unavailable or slower.
+- Persistent exact-configuration qualification and portable choice caches. First setup can take minutes; subsequent compatible jobs skip benchmarking, not normal worker startup.
+- Preserves all 34 native Blackwell profile hash inputs and the alpha6 bounded transport.
+- No live older-GPU validation yet. Experimental pre-release only; do not claim measured speedups.
+
+## Previous
 # v0.2.0-alpha6 (pre-release)
 
 ## v0.2.0-alpha6 — unified production preview
 
-**Windows transport hotfix:** native output uses a bounded two-frame file-backed staging buffer and ordinary CPU output tensors. Avoids full-batch named pagefile mappings and preserves exact float32 pixels. Large Meta Batches still require RAM for the complete output tensor; reduce batch size if system memory is constrained.
+**Windows transport hotfix:** native output uses a bounded two-frame file-backed staging buffer and ordinary CPU output tensors. Exact float32 output is unchanged. Large Meta Batches still require RAM for the complete output tensor.
 
 Use **`workflow/kandinsky-production.json`** on every GPU. Automatic is the default. Qualified Blackwell keeps the established NVFP4 + Sage3 + TensorRT renderer; other setups qualify the portable stack on the first source frame, preferring installed Comfy Kitchen INT8, then Sage2, then compiled SDPA, rectangular/original math, or original PyTorch. Compatibility mode forces portable; Safe mode forces conservative PyTorch. No additional portable dependencies are downloaded. Explicit attention preference applies only to portable. If native setup fails safely before delivery, Automatic attempts portable; no backend switching after delivery. CUDA context/restore/cancellation failures stop. Factor-based 2x/4x jobs use source tile interpolation; same-resolution detailing retains the previous implementation. Static residency remains memory gated and ordinary checkpoint only; quantized weights keep upstream layers.
 

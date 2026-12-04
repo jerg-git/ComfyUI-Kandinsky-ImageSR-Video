@@ -130,7 +130,7 @@
       ],
       "size": [
         525,
-        350
+        374
       ],
       "flags": {},
       "order": 12,
@@ -303,6 +303,16 @@
             "name": "attention_backend"
           },
           "link": null
+        },
+        {
+          "localized_name": "generate_report",
+          "name": "generate_report",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "generate_report"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -351,7 +361,8 @@
         true,
         "Balanced (recommended)",
         "FP8 (Fast, default)",
-        "Auto (Kitchen preferred)"
+        "Auto (Kitchen preferred)",
+        false
       ],
       "widgets_values_named": {
         "fps_mode": "Source",
