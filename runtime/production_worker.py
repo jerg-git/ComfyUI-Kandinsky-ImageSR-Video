@@ -53,8 +53,8 @@ def main():
                 mapping=root/f'{n}.mapping.json'
                 sink=None
                 if mapping.is_file():
-                    from production_transport import attach,FrameSink
-                    sink=FrameSink(attach(root,json.loads(mapping.read_text()),(len(frames),*cfg['production_geometry']['output_hw'],3)))
+                    from production_transport import make_sink,sink_report
+                    sink=make_sink(root,json.loads(mapping.read_text()),(len(frames),*cfg['production_geometry']['output_hw'],3),n)
                 tick=time.perf_counter()
                 if worker is None:
                     stage('Preparing native session')
@@ -69,7 +69,7 @@ def main():
                 result['result']['child_session_call_s']=time.perf_counter()-tick
                 if sink is not None:
                     if sink.count!=len(frames):raise RuntimeError('Incomplete mapped output')
-                    result['result']['transport']={'kind':'shared-mmap-float32','frames':sink.count,'bytes':sink.tensor.numel()*4,'child_copy_s':sink.copy_s}
+                    result['result']['transport']=sink_report(sink,(len(frames),*cfg['production_geometry']['output_hw'],3))
                     sink=None
                 tmp=root/f'{n}.tmp'
                 tmp.write_text(json.dumps(result['result']),encoding='utf-8')

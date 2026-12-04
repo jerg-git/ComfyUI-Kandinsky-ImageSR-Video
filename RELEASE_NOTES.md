@@ -1,10 +1,12 @@
-# v0.2.0-alpha5 (pre-release)
+# v0.2.0-alpha6 (pre-release)
 
-## v0.2.0-alpha5 — unified production preview
+## v0.2.0-alpha6 — unified production preview
+
+**Windows transport hotfix:** native output uses a bounded two-frame file-backed staging buffer and ordinary CPU output tensors. Avoids full-batch named pagefile mappings and preserves exact float32 pixels. Large Meta Batches still require RAM for the complete output tensor; reduce batch size if system memory is constrained.
 
 Use **`workflow/kandinsky-production.json`** on every GPU. Automatic is the default. Qualified Blackwell keeps the established NVFP4 + Sage3 + TensorRT renderer; other setups qualify the portable stack on the first source frame, preferring installed Comfy Kitchen INT8, then Sage2, then compiled SDPA, rectangular/original math, or original PyTorch. Compatibility mode forces portable; Safe mode forces conservative PyTorch. No additional portable dependencies are downloaded. Explicit attention preference applies only to portable. If native setup fails safely before delivery, Automatic attempts portable; no backend switching after delivery. CUDA context/restore/cancellation failures stop. Factor-based 2x/4x jobs use source tile interpolation; same-resolution detailing retains the previous implementation. Static residency remains memory gated and ordinary checkpoint only; quantized weights keep upstream layers.
 
-Maintainer RTX 5080 alpha4 reported 0.67 FPS at 720p to 1080p portable production; alpha3 pilot measured 0.529 vs 0.207 FPS. Not a promise for other GPUs. Alpha5 unified routing is not yet live GPU validated. Older NVIDIA and AMD remain community validation targets. Keep v0.1.1 on Registry; publish alpha5 as a GitHub pre-release after smoke testing.
+Maintainer RTX 5080 alpha4 reported 0.67 FPS at 720p to 1080p portable production; alpha3 pilot measured 0.529 vs 0.207 FPS. Not a promise for other GPUs. Alpha5 native routing completed the first 100-frame chunk on RTX 5080; alpha6 fixes the subsequent Windows transport failure. Alpha6 awaits live Windows validation. Older NVIDIA and AMD remain community validation targets. Keep v0.1.1 on Registry; publish alpha6 as a GitHub pre-release after smoke testing.
 
 
 # v0.2.0-alpha3 — Experimental portable stacking pilot only

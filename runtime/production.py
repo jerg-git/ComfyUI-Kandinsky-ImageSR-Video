@@ -133,8 +133,9 @@ def load_profile(user,ident,site,pending=False,precision=None):
         previous078b=json.loads((Path(__file__).parent/'v078b_profile_code_hashes.json').read_text())
         previous078c=json.loads((Path(__file__).parent/'v078c_profile_code_hashes.json').read_text())
         previous078d=json.loads((Path(__file__).parent/'v078d_profile_code_hashes.json').read_text())
+        alpha5=json.loads((Path(__file__).parent/'alpha5_profile_code_hashes.json').read_text())
         legacy=json.loads((Path(__file__).parent/'v010_legacy_profile_code_hashes.json').read_text())
-        migrate=not pending and old.get('code') in (previous,previous076,previous077,previous078,previous078a,previous078b,previous078c,previous078d,*legacy) and 'code' in ident and {k:v for k,v in old.items() if k!='code'}=={k:v for k,v in ident.items() if k!='code'}
+        migrate=not pending and old.get('code') in (previous,previous076,previous077,previous078,previous078a,previous078b,previous078c,previous078d,*alpha5,*legacy) and 'code' in ident and {k:v for k,v in old.items() if k!='code'}=={k:v for k,v in ident.items() if k!='code'}
         if not migrate:raise RuntimeError('Production profile incompatible with current model/runtime/code; rerun setup')
     cfg=p['config']
     validate_options(cfg['frontier_options'])
@@ -213,14 +214,24 @@ class Worker:
         desc=None
         result=None
         timing={}
-        from .production_transport import create,release_name
+        from .production_transport import create,release_name,create_ring,RingReceiver
         mapping_file=root/f'{n}.mapping.json'
         progress_file=root/f'{n}.progress'
         seen=0
+        receiver=None
+        ring=mapped and getattr(self,'bounded_transport',os.name=='nt')
         try:
             q=time.monotonic()
             if mapped:
-                result,desc=create(root,(len(frames),*self.output_hw,3))
+                shape=(len(frames),*self.output_hw,3)
+                if ring:
+                    # The returned tensor owns ordinary CPU memory, never a shared file mapping.
+                    result=torch.empty(shape,dtype=torch.float32,device='cpu')
+                    staging,desc=create_ring(root,shape)
+                    receiver=RingReceiver(staging,result,root,n)
+                    del staging
+                else:
+                    result,desc=create(root,shape)
                 atomic_json(mapping_file,desc)
             elif shutil.disk_usage(root).free < max(1024**3,len(frames)*math.prod(self.output_hw)*3*4+512*1024**2):raise RuntimeError('Insufficient private temporary disk space')
             timing['output_allocate_s']=time.monotonic()-q
@@ -233,7 +244,7 @@ class Worker:
             next_startup_status=sent+10
             def poll_progress():
                 nonlocal seen
-                if progress is None or not progress_file.is_file():return
+                if (progress is None and not ring) or not progress_file.is_file():return
                 try:lines=progress_file.read_text(encoding='ascii').split('\n')[:-1]
                 except OSError:return
                 if not lines:return
@@ -242,8 +253,9 @@ class Worker:
                         count,when=line.split()
                         count=int(count)
                         if count!=seen+1 or count>len(frames):raise RuntimeError('Invalid worker frame progress')
+                        if receiver is not None:receiver.receive(count-1)
                         if hasattr(progress,'record'):progress.record(count,len(frames),float(when))
-                        else:progress(count,len(frames))
+                        elif progress is not None:progress(count,len(frames))
                         seen=count
                 else:
                     latest=int(lines[-1])
@@ -274,7 +286,11 @@ class Worker:
             q=time.monotonic()
             if mapped:
                 t=report.get('transport',{})
-                if t.get('kind')!='shared-mmap-float32' or t.get('frames')!=len(frames) or t.get('bytes')!=result.numel()*4:raise RuntimeError('Invalid production shared-output completion')
+                expected='bounded-file-ring-float32' if ring else 'shared-mmap-float32'
+                if t.get('kind')!=expected or t.get('frames')!=len(frames) or t.get('bytes')!=result.numel()*4:raise RuntimeError('Invalid production shared-output completion')
+                if ring:
+                    if receiver.count!=len(frames) or seen!=len(frames):raise RuntimeError('Incomplete bounded output delivery')
+                    timing['parent_frame_copy_s']=receiver.copy_s
                 # Child validates shape, dtype and all finite pixels before each exact copy.
                 # Parent verifies complete ordered writes; no second full-frame scan or cat.
             else:
@@ -287,8 +303,12 @@ class Worker:
             self.index+=1
         finally:
             q=time.monotonic()
+            # Drop the staging mapping before unlinking on Windows. The result never aliases it.
+            receiver=None
             if done.is_file() or self.proc.poll() is not None:
                 for path in (inp,out,done,progress_file,mapping_file):path.unlink(missing_ok=True)
+                if ring:
+                    for path in root.glob(f'{n}.ack.*'):path.unlink(missing_ok=True)
                 release_name(root,desc)
             timing['cleanup_s']=time.monotonic()-q
         report['parent_transport_s']=timing
