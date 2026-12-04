@@ -325,7 +325,7 @@
       "properties": {
         "Node name for S&R": "KandinskyImageSRUniversal",
         "cnr_id": "kandinsky-imagesr-video",
-        "ver": "0.1.0"
+        "ver": "0.1.1"
       },
       "widgets_values": [
         "Source",

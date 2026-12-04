@@ -2,17 +2,17 @@
 
 Full-neural video upscaling and same-resolution detail enhancement using [Kandinsky ImageSR 2.0 Prune 2.7B](https://huggingface.co/lvladikov/Kandinsky-ImageSR-2.0-Prune-2.7B). One workflow, VHS Meta Batch, audio, and automatic hardware-specific acceleration. Every frame receives neural inference; no frame reuse or interpolation. Independent companion to LVNodes, not an official Kandinsky release.
 
-## Latest release: v0.1.0 (beta)
+## Latest release: v0.1.1 (beta)
 
-Initial public beta. Accelerated 1x detailing uses internal 2x processing and area downsampling. Native acceleration uses NVFP4, SageAttention 3, optimized TensorRT-RTX VAE engines and CUDA Graphs on qualified hardware.
+Compatibility hotfix for recent LVNodes deferred model initialization and quantized checkpoints. Initial public beta features retained. Accelerated 1x detailing uses internal 2x processing and area downsampling. Native acceleration uses NVFP4, SageAttention 3, optimized TensorRT-RTX VAE engines and CUDA Graphs on qualified hardware.
 
 **Measured on RTX 5080 / Windows Portable:** about 0.75–0.77 FPS warm node delivery for 720p → 4K, creativity 4, balanced overlap and 16-frame Meta Batches with previews hidden. Excludes first-use setup, worker startup and downstream video encoding. Native 720p supersampled detailing rendered at about 1.3–1.6 FPS across tested clips (renderer only). Results vary.
 
 | Conversion (RTX 5080, warm renderer) | Balanced | Maximum quality |
 |---|---:|---:|
 | 720p → 1200p | 1.550 FPS (6 tiles) | Not measured |
-| 720p → 4K | 0.82 FPS (12 tiles) | 0.395 FPS (24 tiles) |
-| 1080p → 4K | Same exact-scale route | 0.82 FPS (12 tiles) |
+| 720p → 4K | 0.768 FPS (12 tiles) | 0.395 FPS (24 tiles) |
+| 1080p → 4K | Same exact-scale route | 0.769 FPS (12 tiles) |
 
 32-frame tests, creativity 4, balanced overlap; renderer-only rates, excluding worker startup and downstream encoding. Maximum quality produced subtly more consistent, less oversharpened results in the tested footage, at a cost when extra tiles are required.
 
@@ -29,7 +29,7 @@ Initial public beta. Accelerated 1x detailing uses internal 2x processing and ar
    | [kandinsky_imagesr_2.0_2.7B.safetensors](https://huggingface.co/lvladikov/Kandinsky-ImageSR-2.0-Prune-2.7B/resolve/main/kandinsky_imagesr_2.0_2.7B.safetensors) | `ComfyUI/models/diffusion_models/` |
    | [ae.safetensors](https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors) (FLUX-compatible VAE) | `ComfyUI/models/vae/` |
 
-   Use the pruned BF16 model for the qualified native path. Models and other custom nodes are not automatically downloaded by this companion; optional acceleration dependency setup is separate.
+   Use the pruned BF16 model for the qualified native path. For 8 GB VRAM, the [upstream INT8 checkpoint](https://huggingface.co/lvladikov/Kandinsky-ImageSR-2.0-Prune-2.7B/resolve/main/kandinsky_imagesr_2.0_2.7B_int8_convrot.safetensors) (2.17 GB) is recommended by LVNodes; install it in `diffusion_models/` and select it in the model loader. Update LVNodes for INT8 support. On RTX 20-series and other GPUs without native BF16, select **float16** in the LVNodes model loader. INT8/FP8 upstream checkpoints use the portable backend, not the private NVFP4 renderer. Actual low-VRAM GPU execution remains to be verified. Models and other custom nodes are not automatically downloaded by this companion; optional acceleration dependency setup is separate.
 4. Restart ComfyUI, refresh the browser and open [the sample workflow](workflow/kandinsky-production.json).
 
 ## Quick start

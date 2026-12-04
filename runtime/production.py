@@ -36,14 +36,37 @@ def stamp(path):
 
 def source_hashes():
     here=Path(__file__).parent
-    names=('native_video.py','segmented_sage.py','sage_backend.py','packed_replica.py','transformer_accel.py','quantized.py','pipeline_engine.py','frontier055.py','consolidation.py','production.py','production_worker.py','production_geometry.py','hardware.py','parallel_benchmark.py','rtx_runtime.py','private_runtime.py','setup_worker.py','sage_setup.py','production_controls.py','production_progress.py','spatial.py','lifecycle.py','production_transport.py','setup_progress.py','production_diagnostics.py','runtime_data/precision_policy.json','runtime_data/final_vae_policies.json','runtime_data/frozen_vae_assignments.json','runtime_data/strong_vae_assignments.json','universal_decoder.py','rtx_vae.py','fp8_vae.py','runtime_data/universal_decoder_v1.bin')
+    names=('native_video.py','segmented_sage.py','sage_backend.py','packed_replica.py','transformer_accel.py','quantized.py','pipeline_engine.py','frontier055.py','consolidation.py','production.py','production_worker.py','production_geometry.py','hardware.py','parallel_benchmark.py','rtx_runtime.py','private_runtime.py','setup_worker.py','sage_setup.py','production_controls.py','production_progress.py','spatial.py','lifecycle.py','production_transport.py','setup_progress.py','production_diagnostics.py','runtime_data/precision_policy.json','runtime_data/final_vae_policies.json','runtime_data/frozen_vae_assignments.json','runtime_data/strong_vae_assignments.json','universal_decoder.py','rtx_vae.py','fp8_vae.py','runtime_data/universal_decoder_v1.bin','full_graph_probe.py')
     return {n:hashlib.sha256((here/n).read_bytes()).hexdigest() for n in names}
 
 def user_dir(folder_paths):
     return Path(folder_paths.get_user_directory()) if callable(getattr(folder_paths,'get_user_directory',None)) else Path(folder_paths.get_output_directory()).parent/'user'
 
+def ensure_model_ready(model,vae):
+    """LVNodes before 30 Nov 2026 supplied an eager patcher; newer loaders defer it.
+    Let upstream choose the memory policy; never replace its patcher ourselves.
+    """
+    patcher=getattr(model,'patcher',None)
+    if patcher is None:
+        ready=getattr(model,'ready',None)
+        if not callable(ready):
+            raise RuntimeError('Kandinsky model has no initialized patcher or ready(vae) method. Update LVNodes and reconnect its PyTorch model loader.')
+        ready(vae)
+        patcher=getattr(model,'patcher',None)
+    if patcher is None or getattr(patcher,'load_device',None) is None:
+        raise RuntimeError('LVNodes did not initialize a usable model patcher. Check the model and FLUX.1 VAE.')
+    return patcher
+
+
+def is_upstream_quantized(model,patcher):
+    # The upstream INT8/FP8 checkpoint must keep its own quantized layers;
+    # the native NVFP4 replica expects ordinary BF16 weights.
+    core=getattr(patcher,'model',None)
+    return bool(getattr(core,'quantized',None) or getattr(getattr(model,'transformer',None),'quantized',None))
+
+
 def identity(model,vae,vae_checkpoint,upstream,folder_paths):
-    device=torch.device(model.patcher.load_device)
+    device=torch.device(ensure_model_ready(model,vae).load_device)
     mod=inspect.getmodule(type(upstream))
     source=inspect.getfile(mod.K)
     checkpoint=mod._resolve(model.name)
@@ -145,6 +168,8 @@ class Worker:
             atomic_json(self.root/'profile.json',profile)
             env=os.environ.copy()
             env['KANDINSKY_ISOLATED_RTX']='1'
+            # Private renderer only; do not mutate the parent environment.
+            env['KSR_NATIVE']='0'
             for k in ('PYTORCH_CUDA_ALLOC_CONF','PYTORCH_ALLOC_CONF'):env[k]='backend:native'
             self.log=(self.root/'worker.log').open('wb')
             self.proc=subprocess.Popen([sys.executable,'-B','-u',str(Path(__file__).with_name('production_worker.py')),str(device),str(self.root),str(IDLE)],stdin=subprocess.PIPE,stdout=self.log,stderr=subprocess.STDOUT,env=env)
@@ -314,7 +339,7 @@ def portable_render(upstream,model,vae,image,geom,standard=False,progress=None):
     overlap=geom['overlap']
     mode=geom['size_mode']
     tick=time.monotonic()
-    device=torch.device(model.patcher.load_device)
+    device=torch.device(ensure_model_ready(model,vae).load_device)
     if mode=='Direct target':
         data=v.resize(image,nh,nw)
         out,detail=v.grouped_candidate(upstream,model,vae,data,1,creativity,overlap,v.sync,v.interrupt,v.log,conditioning_factor=factor,**({'progress':progress} if progress is not None else {}))
@@ -344,6 +369,7 @@ def portable_render(upstream,model,vae,image,geom,standard=False,progress=None):
 def _isolated_env():
     env=os.environ.copy()
     env['KANDINSKY_ISOLATED_RTX']='1'
+    env['KSR_NATIVE']='0'
     env['PYTHONDONTWRITEBYTECODE']='1'
     for k in ('PYTORCH_CUDA_ALLOC_CONF','PYTORCH_ALLOC_CONF'):env[k]='backend:native'
     return env
@@ -487,7 +513,8 @@ class KandinskyImageSRProduction:
         fps=float(fps if playback_override else source_fps)
         if not math.isfinite(source_fps) or source_fps<=0 or not math.isfinite(fps) or fps<=0:raise ValueError('Invalid FPS')
         if not bool(torch.isfinite(image).all()):raise ValueError('Nonfinite source frame')
-        device=torch.device(model.patcher.load_device)
+        patcher=ensure_model_ready(model,vae)
+        device=torch.device(patcher.load_device)
         uid=str(unique_id)
         final=meta_batch is None or bool(getattr(meta_batch,'has_closed_inputs',False))
         if meta_batch is None:requeue=0
@@ -512,7 +539,12 @@ class KandinskyImageSRProduction:
                 state['report_root']=report_root
                 diag.capture(state,'job_start')
             ACTIVE=state
-            if acceleration!=hardware.STANDARD and hw['native_candidate'] and str(model.precision)=='bfloat16':
+            quantized=is_upstream_quantized(model,patcher)
+            if quantized:
+                state['reason']='Upstream quantized checkpoint (INT8/FP8): using its own portable inference kernels'
+            if hw.get('family')=='NVIDIA' and hw.get('compute_capability',[99])[0]<8 and str(getattr(model,'precision',''))=='bfloat16':
+                v.log('TIP: this GPU has no native BF16 acceleration. Select float16 in the LVNodes Kandinsky model loader; for 8 GB VRAM consider the upstream INT8 checkpoint.')
+            if acceleration!=hardware.STANDARD and hw['native_candidate'] and str(model.precision)=='bfloat16' and not quantized:
                 try:
                     # Only checkpoint-backed direct matching VAE is eligible for native worker.
                     try:

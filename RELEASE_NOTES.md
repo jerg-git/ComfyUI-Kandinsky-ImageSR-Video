@@ -1,3 +1,11 @@
+# v0.1.1 — LVNodes compatibility hotfix
+
+- Fixes `NoneType` / `load_device` when recent LVNodes defers creation of the model patcher until `ready(vae)`; existing eager loaders continue to work.
+- Isolated native workers now load upstream sibling modules correctly and use the upstream plain-linear option, preserving strict BF16 native validation. No global change to LVNodes or ComfyUI settings.
+- Upstream INT8/FP8 checkpoints use their own portable kernels; dynamic streaming is respected. RTX 20-series users should choose float16 in the LVNodes loader. For 8 GB VRAM, consider the upstream INT8 checkpoint.
+- Existing validated caches from v0.1.0 are eligible for exact-identity migration; changes to installed upstream/model/runtime still require normal qualification.
+- No changes to native acceleration algorithms, calibration, output settings or diagnostic defaults. Older-GPU and fresh newer-LVNodes native GPU execution still require live testing.
+
 # v0.1.0 — Initial public beta
 
 - Full-neural video upscaling and detailing in one workflow, with automatic target-resolution conditioning, dynamic tile-aware Balanced and Maximum quality supersampling, and aspect-ratio preservation.

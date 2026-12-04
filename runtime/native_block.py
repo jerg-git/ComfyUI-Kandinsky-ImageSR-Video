@@ -5,7 +5,7 @@ checkpoint and real encoded latents. Not a full transformer conversion.
 import gc, tempfile, time
 from pathlib import Path
 import torch
-from full_graph_probe import load_local
+from full_graph_probe import load_local, load_upstream
 from native_probe import timed,compare
 
 ROLES=('self_attention.to_query','self_attention.to_key','self_attention.to_value','self_attention.out_layer','feed_forward.in_layer','feed_forward.out_layer')
@@ -149,7 +149,7 @@ def packed_block_reference(block,xs,cos,sin,ti,device):
 
 def run(device,trt,logger,source,checkpoint,samples,variant="all"):
     import numpy as np
-    K=load_local('kandinsky_block_upstream',source)
+    K=load_upstream('kandinsky_block_upstream',source)
     data=torch.load(samples,map_location='cpu',weights_only=True)
     with torch.inference_mode():
         core=K.load_transformer(checkpoint,'bfloat16')

@@ -5,6 +5,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 def main():
+    # This is a dedicated subprocess, not the ComfyUI server. Preserve strict dense-linears validation.
+    os.environ['KSR_NATIVE']='0'
     job=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
     sys.argv=[sys.argv[0]]
     # Embedded Python may ignore PYTHONPATH. Add only the Comfy source root;

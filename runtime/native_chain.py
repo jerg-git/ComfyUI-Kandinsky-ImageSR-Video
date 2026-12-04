@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from pathlib import Path
 import torch
 import torch.nn.functional as F
-from full_graph_probe import load_local
+from full_graph_probe import load_local, load_upstream
 from native_block import ROLES, projection_layout
 from native_probe import compare, timed
 
@@ -199,7 +199,7 @@ def build_chain(device,trt,logger,source,checkpoint,samples,cache,deadline_s,pro
     from frontier051 import PLANS,FoldedBlock
     plan=PLANS.get(variant,dict(groups=GROUPS,fold=False,narrow=False,packed=False))
     if variant!="legacy" and variant not in PLANS:raise ValueError("Unknown chain plan")
-    K=load_local('kandinsky_chain_upstream',source)
+    K=load_upstream('kandinsky_chain_upstream',source)
     data=torch.load(samples,map_location='cpu',weights_only=True)
     core=K.load_transformer(checkpoint,'bfloat16')
     blocks=core.visual_transformer_blocks

@@ -2,7 +2,9 @@
 No Comfy model manager, VAE, TRT engine capture, or host allocator modifications.
 """
 import importlib.util
+import os
 import sys
+import types
 from pathlib import Path
 from types import SimpleNamespace
 import time
@@ -20,6 +22,20 @@ def load_local(name,path,package=False):
     return m
 
 
+def load_upstream(name,path):
+    """Load the exact local upstream source in its own package namespace.
+    Newer ksr_torch imports a sibling quant module. These are private worker
+    processes; force the upstream's documented plain-linear setting here only.
+    """
+    path=Path(path).resolve()
+    os.environ['KSR_NATIVE']='0'
+    package=types.ModuleType(name)
+    package.__path__=[str(path.parent)]
+    package.__package__=name
+    sys.modules[name]=package
+    return load_local(name+'.'+path.stem,path)
+
+
 def probe(device,source,checkpoint,samples,cache):
     here=Path(__file__).resolve().parent
     load_local('kandinsky_graph_lab',here/'__init__.py',True)
@@ -29,7 +45,7 @@ def probe(device,source,checkpoint,samples,cache):
     from kandinsky_graph_lab.execution import GraphReplay
     from kandinsky_graph_lab.compile_cache import scoped_cache
     from kandinsky_graph_lab.pareto import memory_snapshot
-    K=load_local('kandinsky_graph_upstream',source)
+    K=load_upstream('kandinsky_graph_upstream',source)
     # PackedReplica requires the actual installed checkpoint loader, model metadata,
     # and identity check against a managed model. No managed model exists in child.
     owner=sys.modules[__name__]

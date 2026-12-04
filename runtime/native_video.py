@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from collections import defaultdict
 import torch
-from full_graph_probe import load_local
+from full_graph_probe import load_local, load_upstream
 
 
 def execution_counts(frames,encoder_tiles,decoder_tiles,batch,graph):
@@ -89,7 +89,7 @@ def session(device,site,source,checkpoint,config_file,cache,output_file,mode,per
     # Parent owns interrupt and terminates the process. No Comfy imports in child.
     v.interrupt=lambda:None
     stage('Loading upstream model implementation')
-    K=load_local('kandinsky_graph_upstream',source)
+    K=load_upstream('kandinsky_graph_upstream',source)
     owner=sys.modules[__name__]
     owner.K=K
     owner._resolve=lambda _:str(checkpoint)

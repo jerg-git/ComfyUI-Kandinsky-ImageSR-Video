@@ -142,6 +142,8 @@ def grouped(upstream, model, vae, image, factor, creativity, overlap, sync, inte
     if int(getattr(vae,'latent_channels',16))!=16: raise ValueError('FLUX.1 VAE required')
     patcher=model.patcher
     device=torch.device(patcher.load_device)
+    dynamic=getattr(patcher,'is_dynamic',None)
+    streamed=bool(dynamic()) if callable(dynamic) else False
     tile=int(model.tile)
     t=K.resolve_t(factor if conditioning_factor is None else conditioning_factor,creativity,model.baked)
     ti=torch.tensor([K.t_index(t,model.baked)],dtype=torch.long,device=device)
@@ -211,6 +213,9 @@ def grouped(upstream, model, vae, image, factor, creativity, overlap, sync, inte
         with scope:
             for i,(j,r,c,top,left,z) in enumerate(entries):
                 interrupt()
+                if i and streamed and private_transformer is None:
+                    measure('model_manager',lambda:mm.load_models_gpu([patcher],memory_required=mod.STEP_MEMORY,force_full_load=True))
+                    loads+=1
                 if capture is not None and len(capture)<2:
                     capture.append((z.detach().cpu().clone(),ti.detach().cpu().clone()))
                 vel=measure('transformer',lambda:(transformer_fn(core,z.to(device,torch.float32),ti) if transformer_fn is not None else core(z.to(device,torch.float32),ti)).float().to('cpu',torch.float32))
@@ -237,7 +242,8 @@ def grouped(upstream, model, vae, image, factor, creativity, overlap, sync, inte
         barrier('decode_barrier')
         if hasattr(vae,'close_acceleration'):vae.close_acceleration()
         if record_group_wall:group_wall.append({'frames':len(group),'wall_s':time.perf_counter()-group_start})
-    out=torch.stack(outputs).to(mm.intermediate_device(),mm.intermediate_dtype())
+    dtype_fn=getattr(mm,'intermediate_dtype',None)
+    out=torch.stack(outputs).to(mm.intermediate_device(),dtype_fn() if callable(dtype_fn) else torch.float32)
     if image.shape[-1]==4:
         a=comfy.utils.common_upscale(image[...,3:4].movedim(-1,1).float(),out.shape[2],out.shape[1],'bilinear','disabled')
         out=torch.cat((out,a.movedim(1,-1).to(out)),dim=-1)
