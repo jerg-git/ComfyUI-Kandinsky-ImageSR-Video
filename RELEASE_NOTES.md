@@ -1,3 +1,27 @@
+# v0.2.0-alpha5 (pre-release)
+
+## v0.2.0-alpha5 — unified production preview
+
+Use **`workflow/kandinsky-production.json`** on every GPU. Automatic is the default. Qualified Blackwell keeps the established NVFP4 + Sage3 + TensorRT renderer; other setups qualify the portable stack on the first source frame, preferring installed Comfy Kitchen INT8, then Sage2, then compiled SDPA, rectangular/original math, or original PyTorch. Compatibility mode forces portable; Safe mode forces conservative PyTorch. No additional portable dependencies are downloaded. Explicit attention preference applies only to portable. If native setup fails safely before delivery, Automatic attempts portable; no backend switching after delivery. CUDA context/restore/cancellation failures stop. Factor-based 2x/4x jobs use source tile interpolation; same-resolution detailing retains the previous implementation. Static residency remains memory gated and ordinary checkpoint only; quantized weights keep upstream layers.
+
+Maintainer RTX 5080 alpha4 reported 0.67 FPS at 720p to 1080p portable production; alpha3 pilot measured 0.529 vs 0.207 FPS. Not a promise for other GPUs. Alpha5 unified routing is not yet live GPU validated. Older NVIDIA and AMD remain community validation targets. Keep v0.1.1 on Registry; publish alpha5 as a GitHub pre-release after smoke testing.
+
+
+# v0.2.0-alpha3 — Experimental portable stacking pilot only
+
+- Stacks rectangular tiling with Kitchen/Sage2/compiled SDPA at exact requested neural resolution.
+- Tests two-frame stage grouping and a separately loaded, memory-gated static transformer delegate.
+- Five source frames by default; four matched measured PNGs, manager/load-call telemetry and paired controls.
+- Retains individual alpha2 candidates, but removes the lower-resolution trade-off from the default matrix.
+- Stable production remains v0.1.1. GPU qualification pending; no dependency installs.
+
+# v0.2.0-alpha2 — Experimental hardware pilot only
+
+- Adds selective compiled math with SDPA or Sage2, and a bounded tile-efficient rendering comparison.
+- Credits skyrimer3d, issue #1; reported RTX 4080 results are not independently GPU-verified.
+- Production remains v0.1.1, with no changes to existing execution or cache identities.
+- Targeted CPU/mock tests only; GPU compile, quality and speed validation outstanding.
+
 # v0.1.1 — LVNodes compatibility hotfix
 
 - Fixes `NoneType` / `load_device` when recent LVNodes defers creation of the model patcher until `ready(vae)`; existing eager loaders continue to work.
@@ -20,3 +44,5 @@
 Measured on RTX 5080: about 0.75–0.77 warm node FPS for 720p → 4K with settings in the README. Other hardware/runtime combinations, clean standalone native setup, final packaged precision switching and mixed-project queue/cancellation stress tests remain unverified. Beta, not a guarantee of artifact-free output or equal speed at all settings.
 
 Latest matched warm renderer results: 720p → 1200p Balanced 1.550 FPS (6 tiles); 720p → 4K Balanced 0.768 FPS (12 tiles), Maximum quality 0.395 FPS (24 tiles); 1080p → 4K Maximum quality 0.769 FPS (12 tiles). Maximum quality is optional and content-dependent.
+
+Alpha4: see README section Alpha4 portable production preview for scope, usage and limitations.

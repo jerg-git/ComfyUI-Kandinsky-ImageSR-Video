@@ -293,6 +293,16 @@
             "name": "decoder_precision"
           },
           "link": null
+        },
+        {
+          "localized_name": "attention_backend",
+          "name": "attention_backend",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "attention_backend"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -340,7 +350,8 @@
         "Automatic (recommended)",
         true,
         "Balanced (recommended)",
-        "FP8 (Fast, default)"
+        "FP8 (Fast, default)",
+        "Auto (Kitchen preferred)"
       ],
       "widgets_values_named": {
         "fps_mode": "Source",
@@ -355,7 +366,8 @@
         "acceleration": "Automatic (recommended)",
         "allow_dependency_setup": true,
         "target_policy": "Balanced (recommended)",
-        "decoder_precision": "FP8 (Fast, default)"
+        "decoder_precision": "FP8 (Fast, default)",
+        "attention_backend": "Auto (Kitchen preferred)"
       }
     },
     {

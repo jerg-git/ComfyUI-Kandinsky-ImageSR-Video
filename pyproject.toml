@@ -1,6 +1,6 @@
 [project]
 name = "kandinsky-imagesr-video"
-version = "0.1.1"
+version = "0.2.0-alpha5"
 description = "Hardware-adaptive full-neural Kandinsky ImageSR video upscaling and detailing for ComfyUI"
 license = { file = "LICENSE" }
 dependencies = []

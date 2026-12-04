@@ -2,7 +2,13 @@
 
 Full-neural video upscaling and same-resolution detail enhancement using [Kandinsky ImageSR 2.0 Prune 2.7B](https://huggingface.co/lvladikov/Kandinsky-ImageSR-2.0-Prune-2.7B). One workflow, VHS Meta Batch, audio, and automatic hardware-specific acceleration. Every frame receives neural inference; no frame reuse or interpolation. Independent companion to LVNodes, not an official Kandinsky release.
 
-## Latest release: v0.1.1 (beta)
+## v0.2.0-alpha5 — unified production preview
+
+Use **`workflow/kandinsky-production.json`** on every GPU. Automatic is the default. Qualified Blackwell keeps the established NVFP4 + Sage3 + TensorRT renderer; other setups qualify the portable stack on the first source frame, preferring installed Comfy Kitchen INT8, then Sage2, then compiled SDPA, rectangular/original math, or original PyTorch. Compatibility mode forces portable; Safe mode forces conservative PyTorch. No additional portable dependencies are downloaded. Explicit attention preference applies only to portable. If native setup fails safely before delivery, Automatic attempts portable; no backend switching after delivery. CUDA context/restore/cancellation failures stop. Factor-based 2x/4x jobs use source tile interpolation; same-resolution detailing retains the previous implementation. Static residency remains memory gated and ordinary checkpoint only; quantized weights keep upstream layers.
+
+Maintainer RTX 5080 alpha4 reported 0.67 FPS at 720p to 1080p portable production; alpha3 pilot measured 0.529 vs 0.207 FPS. Not a promise for other GPUs. Alpha5 unified routing is not yet live GPU validated. Older NVIDIA and AMD remain community validation targets. Keep v0.1.1 on Registry; publish alpha5 as a GitHub pre-release after smoke testing.
+
+## Stable baseline: v0.1.1 (beta)
 
 Compatibility hotfix for recent LVNodes deferred model initialization and quantized checkpoints. Initial public beta features retained. Accelerated 1x detailing uses internal 2x processing and area downsampling. Native acceleration uses NVFP4, SageAttention 3, optimized TensorRT-RTX VAE engines and CUDA Graphs on qualified hardware.
 
@@ -84,12 +90,12 @@ Estimates, not guaranteed safe limits. Start at 16 on a new installation; increa
 |---|---|
 | Tested RTX 5080 / Windows x64 / Python 3.13 / PyTorch 2.10.0 + CUDA 13.0 | Native NVFP4 + Sage3 + TensorRT-RTX; compatible model, VAE and toolchain required |
 | Other compatible SM120 GPUs (12 GiB+ VRAM) | Eligible if runtime and local qualification pass; not individually tested |
-| Older NVIDIA / AMD ROCm | Portable full-neural PyTorch path, unverified on these devices |
+| Older NVIDIA / AMD ROCm | Optimized portable path (Kitchen preferred where qualified), unverified on these devices |
 | CPU / MPS / XPU | Upstream-dependent path, unverified; may be slow or unsupported |
 
 **Allow trusted downloads** authorizes automatic setup of pinned TensorRT-RTX, ONNX and Sage3 wheels from PyPI/GitHub in Kandinsky's own private cache. Compatible existing runtimes are reused. No separate kit, SHARP installation, shared package upgrades or driver changes. A working compatible ComfyUI/PyTorch/driver/compiler environment is still required. Turn downloads off for local-only setup; select **Compatibility mode** to bypass native setup. Fresh standalone native provisioning and the final release integration of both precision modes are not yet live-verified.
 
-First eligible use builds and validates local engines, which can take several minutes or longer. The final decoder PCA and FP8 activation statistics are already bundled; users do not need to curate videos or fit those parameters themselves. Initial setup still uses source frames for encoder preparation and local qualification. Switching decoder precision builds and validates the alternate decoder once while retaining the qualified encoder; both profiles are cached separately. Completed compatible engines and private dependencies are reused; interruption before some checkpoints can repeat calibration. Preserve the ComfyUI user directory when updating. Unexpected native failures on qualified hardware stop instead of silently switching to slower rendering. Connect a direct built-in VAELoader for native qualification.
+First eligible use builds and validates local engines, which can take several minutes or longer. The final decoder PCA and FP8 activation statistics are already bundled; users do not need to curate videos or fit those parameters themselves. Initial setup still uses source frames for encoder preparation and local qualification. Switching decoder precision builds and validates the alternate decoder once while retaining the qualified encoder; both profiles are cached separately. Completed compatible engines and private dependencies are reused; interruption before some checkpoints can repeat calibration. Preserve the ComfyUI user directory when updating. Automatic can fall back before any frames are delivered, with a console explanation; failures after delivery stop the job. Connect a direct built-in VAELoader for native qualification.
 
 ## Troubleshooting
 
@@ -101,3 +107,6 @@ First eligible use builds and validates local engines, which can take several mi
 ## Credits and licenses
 
 See [UPSTREAM_SOURCES.md](UPSTREAM_SOURCES.md) and [LICENSE](LICENSE). Full model checkpoints, VAE, upstream nodes and optional third-party wheels are not bundled and retain their own license terms.
+
+**Alpha3 pilot:** see [hardware pilot instructions](HARDWARE_PILOT.md) for the opt-in rectangular attention/compile stacking and memory-management experiments inspired by issue #1. The pilot is optional and is not required for normal production.
+

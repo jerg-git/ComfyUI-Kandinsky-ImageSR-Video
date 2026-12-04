@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.env*
+*.log
+*.engine
+*.pt
+*.whl
+*.safetensors
+*.zip

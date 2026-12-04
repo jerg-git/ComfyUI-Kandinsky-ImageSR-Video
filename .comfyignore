@@ -1,0 +1,13 @@
+docs/internal/
+workflow/experimental/
+tests/
+.github/
+**/__pycache__/
+*.pyc
+*.zip
+*.log
+*.pt
+*.engine
+*.safetensors
+*.whl
+.env*
