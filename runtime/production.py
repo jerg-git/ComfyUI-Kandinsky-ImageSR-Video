@@ -572,6 +572,12 @@ class KandinskyImageSRProduction:
                 diag.capture(state,'job_start')
             ACTIVE=state
             quantized=is_upstream_quantized(model,patcher)
+            if 'report_root' in state:
+                try:state['runtime_info']=diag.runtime_info()
+                except Exception as e:state['runtime_info']={'error':str(e)[:300]}
+                try:state['source_fingerprints']=diag.fingerprint_info(model)
+                except Exception as e:state['source_fingerprints']={'error':str(e)[:300]}
+                state['report_config']=dict(model=str(getattr(model,'name','unknown')),precision=str(getattr(model,'precision','unknown')),upstream_quantized=quantized,vae=vae_checkpoint,geometry=geom,acceleration=acceleration,decoder_precision=decoder_precision,source_fps=source_fps,playback_fps=fps,first_chunk_frames=len(image))
             if quantized:
                 state['reason']='Upstream quantized checkpoint (INT8/FP8): using its own portable inference kernels'
             if hw.get('family')=='NVIDIA' and hw.get('compute_capability',[99])[0]<8 and str(getattr(model,'precision',''))=='bfloat16':
@@ -604,6 +610,7 @@ class KandinskyImageSRProduction:
                     if strict_native and hardware.setup_eligible(device,user,acceleration)[0]:raise RuntimeError(state['reason']+'; restart with Compatibility mode only if you intend to use the slower renderer.') from e
                     v.log('WARNING: '+state['reason']+'; using portable backend')
             v.log(f'Hardware {hw}; selected {state["backend"]}: {state["reason"]}')
+            diag.decision(state,'Initial route: '+state['backend']+': '+state['reason'])
             if state['backend']=='portable' and decoder_precision==ud.FP16:v.log('Decoder precision applies only to native acceleration; portable renderer uses its own VAE precision.')
             if state['backend']=='portable' and strict_native and size_mode=='Direct target' and target_policy==TARGET_POLICIES[1]:v.log('Maximum quality native-scale supersampling unavailable on portable backend; using standard target processing.')
             state['setup_wall_s']=time.monotonic()-tick
@@ -645,7 +652,7 @@ class KandinskyImageSRProduction:
         state.setdefault('production_log',[]).append(summary)
         if 'report_root' in state:
             report_root=state['report_root']
-            atomic_json(report_root/f'production-{state["run_id"]}-{requeue:05d}.json',dict(r,chunk=requeue+1,frames_total=state['frames'],final=final,worker_pid=pid,backend=state['backend'],decoder_precision_requested=decoder_precision,decoder_precision_effective=decoder_precision if state['backend']=='native' else 'portable VAE',reason=state['reason'],hardware=state['hardware'],geometry=state.get('native_geometry',geom) if state['backend']=='native' else state.get('portable_geometry',geom),requested_geometry=geom,source_fps=source_fps,playback_fps=fps,setup_wall_s=state['setup_wall_s'],delivery_fps=delivery,cumulative_render_wall_s=state['render_wall_s'],cumulative_node_elapsed_s=elapsed,cumulative_delivery_fps=state['frames']/max(elapsed,1e-9),timing_note='Wall-clock completed frames; cumulative node time includes setup and interchunk gaps, excludes downstream final video encoding. Not console progress-bar iterations.'))
+            atomic_json(report_root/f'production-{state["run_id"]}-{requeue:05d}.json',dict(r,chunk=requeue+1,frames_total=state['frames'],final=final,worker_pid=pid,backend=state['backend'],decoder_precision_requested=decoder_precision,decoder_precision_effective=diag.decoder_effective(state['backend'],r,decoder_precision),reason=state['reason'],hardware=state['hardware'],geometry=state.get('native_geometry',geom) if state['backend']=='native' else state.get('portable_geometry',geom),requested_geometry=geom,source_fps=source_fps,playback_fps=fps,setup_wall_s=state['setup_wall_s'],delivery_fps=delivery,cumulative_render_wall_s=state['render_wall_s'],cumulative_node_elapsed_s=elapsed,cumulative_delivery_fps=state['frames']/max(elapsed,1e-9),timing_note='Wall-clock completed frames; cumulative node time includes setup and interchunk gaps, excludes downstream final video encoding. Not console progress-bar iterations.'))
         if final:close_active('complete')
         return out,au,fps
 

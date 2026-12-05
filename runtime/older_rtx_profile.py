@@ -11,7 +11,7 @@ from .spatial import grouped_tile_plan
 from .older_rtx_vae import Samples,VAEProxy,build,load_engine
 from .older_rtx_transformer import Adapter
 from .older_rtx_runtime import runtime_choices,open_runtime,onnx_ready
-from .production import atomic_json,stamp
+from .production import atomic_json,stamp,is_upstream_quantized
 
 MIN_GAIN=.05
 FINAL_GAIN=.10
@@ -83,7 +83,9 @@ class Session:
 def qualify(job,upstream,model,vae,frames,root,stage):
     device=torch.device(job['device']);geom=job['geometry'];user=Path(job['user']);cache=Path(job['cache']);cache.mkdir(parents=True,exist_ok=True)
     report_path=root/'qualification.json';profile_path=cache/'profile.json'
-    row=dict(status='running',identity=job['key'],trials=[],hardware=job['hardware'],geometry=geom)
+    quantized=is_upstream_quantized(model,model.patcher)
+    if quantized!=job.get('upstream_quantized',quantized):raise RuntimeError('Upstream quantization identity differs from parent')
+    row=dict(status='running',identity=job['key'],trials=[],hardware=job['hardware'],geometry=geom,upstream_quantized=quantized,precision=str(model.precision),fingerprint_policy='canonical AST, original approved hashes')
     def mark(label):
         row['stage']=label;atomic_json(report_path,row);stage(label)
     def record(r):row['trials'].append(r);atomic_json(report_path,row)
@@ -159,6 +161,17 @@ def qualify(job,upstream,model,vae,frames,root,stage):
             s.close();raise
     choices=(CHOICES[1],CHOICES[2],CHOICES[3],CHOICES[-1]) if job['preference']==ATTENTION[0] else (MAP[job['preference']],)
     s=None;ref=None;sample=frames[:min(2,len(frames))]
+    # Quantized checkpoints retain their custom Linear kernels. Screen compiled
+    # math against the same checkpoint with original transformer arithmetic.
+    original_ref=None;original_wall=None
+    if quantized:
+        mark('Reference upstream quantized transformer (rectangular, original math)')
+        control=Session(upstream,model,vae,geom,CHOICES[-1],device)
+        try:
+            control.render(sample)
+            tick=time.perf_counter();original_ref,detail=control.render(sample);original_wall=time.perf_counter()-tick
+            record(dict(label='upstream quantized reference',status='complete',wall_s=original_wall,detail=detail))
+        finally:control.close()
     for choice in choices:
         try:
             mark('Reference portable: '+choice)
@@ -168,6 +181,10 @@ def qualify(job,upstream,model,vae,frames,root,stage):
             tick=time.perf_counter();ref,detail=s.render(sample,capture=cap);base=time.perf_counter()-tick
             # Capture incurs two tile copies; measure a normal control separately.
             tick=time.perf_counter();ref,detail=s.render(sample);base=time.perf_counter()-tick
+            if original_ref is not None and choice!=CHOICES[-1]:
+                metrics=difference(original_ref,ref)
+                if not quality_ok(metrics) or base>original_wall/(1+MIN_GAIN):
+                    raise RuntimeError('Compiled quantized route did not clear reference speed/quality gate: '+str(metrics))
             record(dict(label='reference',status='complete',wall_s=base,detail=detail));break
         except Exception as e:
             if s:s.close();s=None
@@ -175,6 +192,7 @@ def qualify(job,upstream,model,vae,frames,root,stage):
             record(dict(label=choice,status='unavailable',reason=str(e)[:600]));cleanup()
     if s is None:publish('rejected',reason='No optimized reference route');runtime_stack.close();return None,row
     best=base
+    if original_ref is not None:ref=original_ref
     def trial(label,enable,rollback):
         nonlocal best
         mark('Qualifying '+label)
@@ -205,6 +223,10 @@ def qualify(job,upstream,model,vae,frames,root,stage):
             # Full FP16 first; decoder PCA separately tested, not blindly accepted.
             for variant in (('full','pca') if phase=='decode' else ('full',)):
                 if variant=='pca':
+                    # Frozen calibration is tied to the ordinary BF16 checkpoint.
+                    # Full FP16 VAE engines are independent of transformer precision.
+                    if quantized:
+                        record(dict(label='decode pca',status='skipped',reason='Frozen calibration not qualified for upstream quantized checkpoint'));continue
                     try:
                         from . import universal_decoder as ud
                         ud.load(job['identity'])
@@ -232,7 +254,9 @@ def qualify(job,upstream,model,vae,frames,root,stage):
             if label==s.label:continue
             old=s.label
             trial('Attention '+label,lambda label=label:s.set_attention(label),lambda old=old:s.set_attention(old))
-    if not pilot.dynamic_patcher(s.base.model.patcher):
+    if quantized:
+        record(dict(label='Native INT8 FFN / CUDA graph transformer',status='skipped',reason='Preserve upstream quantized kernels; no secondary quantization or unverified graph capture'))
+    if not quantized and not pilot.dynamic_patcher(s.base.model.patcher):
         trial('Native INT8 FFN',lambda:s.configure_transformer(True,False),lambda:s.configure_transformer(False,False))
         # Graph pointers may not outlive VAE model-manager loads. Require both
         # standalone engines and static transformer; never graph a dynamic model.
@@ -243,12 +267,12 @@ def qualify(job,upstream,model,vae,frames,root,stage):
     mark('Final compounded speed and output check')
     s.render(sample)
     tick=time.perf_counter();out,detail=s.render(sample);final=time.perf_counter()-tick
-    metrics=difference(ref,out);good=quality_ok(metrics) and final<=base/(1+FINAL_GAIN)
+    metrics=difference(ref,out);baseline=original_wall if original_wall is not None else base;good=quality_ok(metrics) and final<=baseline/(1+FINAL_GAIN)
     record(dict(label='final combined',status='complete',accepted=good,wall_s=final,quality=metrics,detail=detail))
     if not good:
-        publish('rejected',baseline_wall_s=base,selected_wall_s=final,reason='Combined profile did not clear 10% speed and numerical gate');s.close();runtime_stack.close();return None,row
+        publish('rejected',baseline_wall_s=baseline,selected_wall_s=final,reason='Combined profile did not clear 10% speed and numerical gate');s.close();runtime_stack.close();return None,row
     s.runtime_stack=runtime_stack
     config=s.config();engines={phase:stamp(path_for(phase,variant)) for phase,variant in s.variants.items()}
-    publish('accepted',selected=config,baseline_wall_s=base,selected_wall_s=final,runtime=runtime_spec,runtime_version=str(trt.__version__) if trt else None,engines=engines)
-    stage(f'SM8.x qualified {base/final:.2f}x matched renderer speed: {config}')
+    publish('accepted',selected=config,baseline_wall_s=baseline,selected_wall_s=final,runtime=runtime_spec,runtime_version=str(trt.__version__) if trt else None,engines=engines)
+    stage(f'SM8.x qualified {baseline/final:.2f}x matched renderer speed: {config}')
     return s,row

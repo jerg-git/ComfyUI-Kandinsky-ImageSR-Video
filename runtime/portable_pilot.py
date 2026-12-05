@@ -269,13 +269,15 @@ def scoped_compiled_math(core, adapter):
             if 'forward' in obj.__dict__:
                 raise RuntimeError('Already patched upstream forward; refusing compiled math')
             if fn not in checked:
-                if fingerprint(fn) != expected:
-                    raise RuntimeError('Unrecognized upstream block/attention source; refusing compiled math')
+                actual=fingerprint(fn)
+                if actual != expected:
+                    raise RuntimeError(f'Unrecognized upstream block/attention source ({fn.__qualname__}: {actual}, expected {expected}); refusing compiled math')
                 checked.add(fn)
                 gl = fn.__globals__
                 for name, wanted in helper_hashes.items():
-                    if name in gl and fingerprint(gl[name]) != wanted:
-                        raise RuntimeError('Upstream helper arithmetic changed: ' + name)
+                    if name in gl:
+                        actual=fingerprint(gl[name])
+                        if actual != wanted:raise RuntimeError(f'Upstream helper arithmetic changed: {name}: {actual}, expected {wanted}')
                 if 'EPS32' in gl and float(gl['EPS32']) != torch.finfo(torch.float32).eps:
                     raise RuntimeError('Upstream normalization epsilon changed')
     saved = []

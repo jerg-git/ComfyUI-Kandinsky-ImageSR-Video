@@ -1,3 +1,11 @@
+# v0.2.0-alpha9b — RTX compatibility and diagnostic improvements
+
+- Fix Python 3.12/3.13 AST fingerprint discrepancy without relaxing upstream arithmetic checks. Thanks to skyrimer3d for identifying the issue.
+- Permit upstream quantized checkpoints to qualify independent full FP16 TensorRT VAE acceleration; retain their quantized transformer kernels and screen compiled math against original arithmetic.
+- Automatically retry older RTX profiles under a new cache identity. Existing Blackwell native cache identity and bounded transport are preserved.
+- Opt-in diagnostic ZIP now includes runtime versions, source fingerprints, quantization, routing/rejection reasons and actual decoder execution.
+- Experimental pre-release: no live RTX 30/40-series validation. First compatible job may spend minutes qualifying. Subsequent compatible jobs reuse accepted profiles.
+
 # v0.2.0-alpha9a — opt-in diagnostic reporting
 
 - Added Generate diagnostic report (default OFF) to the production node and sample workflow. Applies to native, SM8.x, portable and Safe mode; no launch-file changes needed. Existing environment override remains supported.

@@ -5,7 +5,7 @@ import torch
 from . import production as prod, video as v, hardware
 from .rtx_portable_profile import eligible
 
-CODE=('older_rtx.py','older_rtx_worker.py','older_rtx_profile.py','older_rtx_runtime.py','older_rtx_vae.py','older_rtx_transformer.py','rtx_portable_spatial.py','rtx_portable_profile.py','portable_preview.py','portable_pilot.py','unified_video.py','portable_choice_cache.py')
+CODE=('older_rtx.py','older_rtx_worker.py','older_rtx_profile.py','older_rtx_runtime.py','older_rtx_vae.py','older_rtx_transformer.py','rtx_portable_spatial.py','rtx_portable_profile.py','portable_preview.py','portable_pilot.py','unified_video.py','portable_choice_cache.py','transformer_accel.py')
 
 def make_key(ident,geom,hw,preference,allowed,extra=None):
     here=Path(__file__).parent
@@ -13,7 +13,7 @@ def make_key(ident,geom,hw,preference,allowed,extra=None):
     for n in ('comfy-kitchen','sageattention','torch','triton','onnx','tensorrt','tensorrt-rtx','tensorrt-rtx-cu12-bindings','tensorrt-rtx-cu13-bindings'):
         try:package_versions[n]=importlib.metadata.version(n)
         except importlib.metadata.PackageNotFoundError:package_versions[n]=None
-    inputs=dict(schema=1,identity=ident,geometry=geom,hardware=hw,preference=preference,allow_downloads=allowed,packages=package_versions,platform=platform.platform(),extra=extra or {},code=prod.report_only_identity(here,{n:hashlib.sha256((here/n).read_bytes()).hexdigest() for n in CODE},"sm8"))
+    inputs=dict(schema=2,identity=ident,geometry=geom,hardware=hw,preference=preference,allow_downloads=allowed,packages=package_versions,platform=platform.platform(),extra=extra or {},code=prod.report_only_identity(here,{n:hashlib.sha256((here/n).read_bytes()).hexdigest() for n in CODE},"sm8"))
     return hashlib.sha256(json.dumps(inputs,sort_keys=True).encode()).hexdigest(),inputs
 
 
@@ -74,14 +74,22 @@ class Worker(prod.Worker):
 
 
 def prepare(state,model,vae,image,geom,acceleration,preference,checkpoint,prompt,uid,progress):
+    def note(message):
+        v.log(message)
+        if state.get('report_root') is not None:
+            state.setdefault('setup_log',[]).append(message)
+            from .production_diagnostics import decision
+            decision(state,message)
     if not eligible(state.get('hardware',{})):return None
     if state['hardware'].get('vram_bytes',0)<8*1024**3:
-        v.log('SM8.x isolated profile needs at least 8 GiB VRAM; using portable');return None
-    if len(image)<2:return None
+        note('SM8.x isolated profile needs at least 8 GiB VRAM; using portable');return None
+    if len(image)<2:
+        note('SM8.x qualification requires at least two frames; using portable');return None
     if not direct_loaders(prompt,uid,model,checkpoint):
-        v.log('SM8.x isolated route needs direct LVNodes model and built-in VAE loaders; using portable');return None
-    if prod.is_upstream_quantized(model,model.patcher):
-        v.log('SM8.x isolated route preserves upstream quantized checkpoint via portable path');return None
+        note('SM8.x isolated route needs direct LVNodes model and built-in VAE loaders; using portable');return None
+    quantized=prod.is_upstream_quantized(model,model.patcher)
+    note(f'SM8.x eligible: checkpoint={model.name}, precision={model.precision}, upstream_quantized={quantized}, Python={platform.python_version()}, PyTorch={torch.__version__}, CUDA={torch.version.cuda}')
+    if quantized:note('SM8.x preserving upstream quantized linear kernels; independent VAE qualification enabled')
     import folder_paths,comfy.model_management as mm
     user=prod.user_dir(folder_paths);device=torch.device(model.patcher.load_device)
     ident=prod.identity(model,vae,checkpoint,state['upstream'],folder_paths)
@@ -90,6 +98,7 @@ def prepare(state,model,vae,image,geom,acceleration,preference,checkpoint,prompt
     extras={p.name:prod.stamp(p) for p in source_root.glob('*.py')}
     allowed=acceleration in (hardware.DOWNLOAD,hardware.LEGACY_DOWNLOAD)
     key,inputs=make_key(ident,geom,state['hardware'],preference,allowed,extras)
+    note('SM8.x cache identity schema=2 key='+key+'; trusted downloads='+str(allowed))
     cache=user/'kandinsky_sm8_profiles'/key;cache.mkdir(parents=True,exist_ok=True)
     profile=cache/'profile.json';failure=cache/'worker_failure.json'
     for path in (failure,profile):
@@ -97,7 +106,7 @@ def prepare(state,model,vae,image,geom,acceleration,preference,checkpoint,prompt
         except (OSError,ValueError):continue
         if row.get('identity')!=key:continue
         if row.get('status') in ('rejected','worker_failed'):
-            v.log('SM8.x cached rejection: '+str(row.get('reason'))[:600]+'; using portable');return None
+            note('SM8.x cached rejection: '+str(row.get('reason'))[:600]+'; using portable');return None
         if path==profile and row.get('status')=='accepted':
             try:
                 for phase,variant in row['selected']['variants'].items():
@@ -109,7 +118,7 @@ def prepare(state,model,vae,image,geom,acceleration,preference,checkpoint,prompt
                 for engine in cache.glob('*.engine'):engine.unlink(missing_ok=True)
     root=state.get('report_root')
     report=root/f'production-{state["run_id"]}-sm8-profile.json' if root is not None else None
-    job=dict(key=key,identity=ident,geometry=geom,hardware=state['hardware'],preference=preference,allow_downloads=allowed,cache=str(cache.resolve()),user=str(user.resolve()),output=str(Path(folder_paths.get_output_directory()).resolve()),models_dir=str(Path(folder_paths.models_dir).resolve()),device=str(device),model_name=model.name,precision=str(model.precision),vae_name=checkpoint,python_paths=[str(Path(inspect.getfile(folder_paths)).resolve().parent)])
+    job=dict(key=key,identity=ident,upstream_quantized=quantized,geometry=geom,hardware=state['hardware'],preference=preference,allow_downloads=allowed,cache=str(cache.resolve()),user=str(user.resolve()),output=str(Path(folder_paths.get_output_directory()).resolve()),models_dir=str(Path(folder_paths.models_dir).resolve()),device=str(device),model_name=model.name,precision=str(model.precision),vae_name=checkpoint,python_paths=[str(Path(inspect.getfile(folder_paths)).resolve().parent)])
     state['sm8_failure_path']=failure;state['sm8_key']=key
     try:
         prod.unload_managed(mm,model,vae,device,v.sync,require_clear=True)
@@ -117,7 +126,7 @@ def prepare(state,model,vae,image,geom,acceleration,preference,checkpoint,prompt
     except Exception as e:
         if v.cancellation(e) or isinstance(e,prod.RestoreFailure):raise
         record_failure(state,e)
-        v.log('SM8.x isolated setup unavailable; portable fallback: '+str(e)[-1000:]);return None
+        note('SM8.x isolated setup unavailable; portable fallback: '+str(e)[-1000:]);return None
 
 
 def record_failure(state,exc):

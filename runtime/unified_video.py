@@ -83,7 +83,11 @@ class UnifiedVideo(StableUniversal):
             if prod.ACTIVE is not None:prod.ACTIVE['unified_forced_portable']=True
             return result
     def _render_chunk(self,state,image,model,vae,geom,acceleration,requeue,strict_native,progress):
+        from .production_diagnostics import decision
+        def route(message):
+            v.log(message);decision(state,message)
         requested=(self.preference,self.safe,self.allow_native)
+        if requeue==0:decision(state,f'Unified request: attention={self.preference}, safe={self.safe}, automatic={self.allow_native}')
         if requeue==0:state['unified_requested']=requested
         elif state.get('unified_requested')!=requested:raise RuntimeError('Acceleration settings changed mid-video; restart video')
         if state['backend']=='native':
@@ -92,8 +96,9 @@ class UnifiedVideo(StableUniversal):
                 if not(self.allow_native and requeue==0 and state['frames']==0 and not progress.done and recoverable(e)):raise
                 state['worker'].close();state['worker']=None;state['backend']='portable'
                 state['reason']='Native first chunk failed before output: '+str(e)[:600]
-                v.log('Automatic: '+state['reason']+'; qualifying portable for entire video')
+                route('Automatic: '+state['reason']+'; qualifying portable for entire video')
         if self.safe or torch.device(model.patcher.load_device).type!='cuda' or geom['output_hw']==geom['source_hw'] or geom['size_mode'] not in ('Direct target','Native scale'):
+            if requeue==0:decision(state,'Optimized portable/SM8 bypass: Safe mode, non-CUDA, same resolution or unsupported geometry')
             return super()._render_chunk(state,image,model,vae,geom,hardware.STANDARD,requeue,strict_native,progress)
         # Isolate speculative native kernels and dependency imports from ComfyUI.
         if state.get('backend')=='sm8-accelerated' or (requeue==0 and self.allow_native and rtx_profile.eligible(state.get('hardware',{}))):
@@ -103,10 +108,14 @@ class UnifiedVideo(StableUniversal):
                     worker=older_rtx.prepare(state,model,vae,image,geom,acceleration,self.preference,getattr(self,'_portable_checkpoint',None),getattr(self,'_portable_prompt',None),getattr(self,'_portable_uid',None),progress)
                 except Exception as e:
                     if not recoverable(e):raise
-                    v.log('SM8.x eligibility/setup rejected: '+str(e)[:700]);worker=None
+                    message='SM8.x eligibility/setup rejected: '+str(e)[:700]
+                    route(message)
+                    if state.get('report_root') is not None:state.setdefault('setup_log',[]).append(message)
+                    worker=None
                 if worker is not None:
                     state['worker']=worker;state['backend']='sm8-accelerated';state['reason']='Locally qualified SM8.x isolated profile: '+str(worker.ready['selected'])
                     state['portable_geometry']=geom
+                    decision(state,state['reason']+'; reused='+str(worker.ready.get('reused')))
             if state.get('backend')=='sm8-accelerated':
                 worker=state['worker']
                 try:
@@ -120,7 +129,7 @@ class UnifiedVideo(StableUniversal):
                     if requeue!=0 or state['frames']!=0 or progress.done:raise
                     worker.close();state['worker']=None;state['backend']='portable'
                     state['reason']='SM8.x first chunk rejected before delivery; portable fallback'
-                    v.log(state['reason']+': '+str(e)[-700:])
+                    route(state['reason']+': '+str(e)[-700:])
         if requeue==0:
             state['unified_preference']=self.preference
             from . import portable_choice_cache as choice_cache
@@ -132,28 +141,35 @@ class UnifiedVideo(StableUniversal):
                 try:
                     state['worker']=UnifiedSession(state['upstream'],model,vae,torch.device(model.patcher.load_device),geom,cached)
                     state['portable_cache_reused']=True
-                    v.log('Portable choice cache reused: '+cached)
+                    route('Portable choice cache reused: '+cached)
                 except Exception as e:
                     if not recoverable(e):raise
                     choice_cache.invalidate(cache);state['worker']=None
-                    v.log('Portable cached choice unavailable: '+str(e)[:450])
+                    route('Portable cached choice unavailable: '+str(e)[:450])
             if state.get('worker') is None:
                 for choice in choices:
                     session=None
                     try:
                         session=UnifiedSession(state['upstream'],model,vae,torch.device(model.patcher.load_device),geom,choice)
-                        session.render(state['upstream'],vae,image[:1],geom,None)
+                        trial_out,_=session.render(state['upstream'],vae,image[:1],geom,None)
+                        if choice!=CHOICES[-1] and prod.is_upstream_quantized(model,model.patcher):
+                            # Compare with the original arithmetic using the same tiles and quantized weights.
+                            original=UnifiedSession(state['upstream'],model,vae,torch.device(model.patcher.load_device),geom,CHOICES[-1])
+                            try:
+                                ref,_=original.render(state['upstream'],vae,image[:1],geom,None)
+                                if not rtx_profile.quality_ok(rtx_profile.difference(ref,trial_out)):raise RuntimeError('Compiled quantized route failed original-math quality screen')
+                            finally:original.close()
                         state['worker']=session
                         choice_cache.save(cache,choice)
-                        v.log('Portable qualification passed: '+choice)
+                        route('Portable qualification passed: '+choice)
                         break
                     except Exception as e:
                         if session is not None:session.close()
                         if self.preference!=ATTENTION[0] or not recoverable(e):raise
-                        v.log('Portable qualification rejected '+choice+': '+str(e)[:450])
+                        route('Portable qualification rejected '+choice+': '+str(e)[:450])
                 else:
                     state['unified_conservative']=True
-                    v.log('Portable qualification exhausted; original PyTorch for entire video')
+                    route('Portable qualification exhausted; original PyTorch for entire video')
         elif state.get('unified_preference')!=self.preference:raise RuntimeError('Attention changed mid-video; restart video')
         if state.get('unified_conservative'):
             return super()._render_chunk(state,image,model,vae,geom,hardware.STANDARD,requeue,strict_native,progress)
@@ -167,7 +183,7 @@ class UnifiedVideo(StableUniversal):
             if not v.cancellation(e):choice_cache.invalidate(state.get('portable_choice_path'))
             if not (requeue==0 and not state['frames'] and not progress.done and recoverable(e)):raise
             state.pop('portable_cache_reused',None);session.close();state['worker']=None
-            v.log('Cached portable execution rejected before delivery; requalifying once')
+            route('Cached portable execution rejected before delivery; requalifying once')
             # Bypass a repeated isolated worker attempt during this retry.
             allowed=self.allow_native;self.allow_native=False
             try:result=self._render_chunk(state,image,model,vae,geom,acceleration,requeue,strict_native,progress)

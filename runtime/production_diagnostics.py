@@ -1,8 +1,63 @@
 """Best-effort passive telemetry; never holds a tensor or mapping alive."""
-import os, time, weakref, json, zipfile
+import os, time, weakref, json, zipfile, platform, sys, importlib.metadata, subprocess, shutil
 from pathlib import Path
 
 _MAPPINGS={}
+
+def runtime_info():
+    """Collect once, only for opted-in reports. No dependency imports or installs."""
+    import torch
+    row={'python':platform.python_version(),'python_implementation':platform.python_implementation(),
+         'platform':platform.platform(),'torch':str(torch.__version__),
+         'torch_cuda':torch.version.cuda,'torch_hip':getattr(torch.version,'hip',None),
+         'packages':{},'nvidia_driver':None,'fingerprint_policy':'canonical-ast-v1 (Python 3.13 compatible)'}
+    for name in ('comfyui','comfy-kitchen','sageattention','triton','triton-windows','onnx','tensorrt','tensorrt-rtx','tensorrt-rtx-cu12-bindings','tensorrt-rtx-cu13-bindings'):
+        try:row['packages'][name]=importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:row['packages'][name]=None
+        except Exception:pass
+    try:
+        exe=shutil.which('nvidia-smi')
+        if exe:
+            r=subprocess.run([exe,'--query-gpu=driver_version','--format=csv,noheader'],capture_output=True,text=True,timeout=2,check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            row['nvidia_driver']=sorted(set(x.strip() for x in r.stdout.splitlines() if x.strip()))
+    except (OSError,subprocess.SubprocessError):pass
+    return row
+
+def fingerprint_info(model):
+    """Record exact observed source hashes, even if acceleration is bypassed."""
+    from .transformer_accel import fingerprint,BLOCK_HASH,ATTN_HASH
+    helpers={'_rope':'e8bcd490a5b9a961a4665fcfa481b1ff5ec6895f888770d4fa8a70367a91b17a',
+             '_ln32':'340299a366c0e72b2c64f710ca5cf21a6361d486025a8c11e06d659d48c5c659',
+             '_rms32':'ad61609772a75af549bd16f2b989819442a02727109c40da14c830bcdbaa0c91'}
+    blocks=getattr(model.patcher.model,'visual_transformer_blocks',())
+    seen=set();rows=[]
+    def add(label,fn,wanted,patched=False):
+        key=(label,id(fn),patched)
+        if key in seen:return
+        seen.add(key)
+        try:
+            actual=fingerprint(fn)
+            rows.append(dict(function=label,actual=actual,expected=wanted,match=actual==wanted,instance_patched=patched))
+        except Exception as e:rows.append(dict(function=label,expected=wanted,error=str(e)[:300],instance_patched=patched))
+    for block in blocks:
+        for obj,wanted in ((block,BLOCK_HASH),(getattr(block,'self_attention',None),ATTN_HASH)):
+            if obj is None:continue
+            fn=type(obj).forward
+            add(fn.__qualname__,fn,wanted,'forward' in vars(obj))
+            for name,h in helpers.items():
+                if name in fn.__globals__:add(name,fn.__globals__[name],h)
+    return dict(block_count=len(blocks),functions=rows,policy='canonical-ast-v1')
+
+def decision(state,message):
+    if state is not None and 'report_root' in state:
+        state.setdefault('routing_log',[]).append(str(message))
+
+def decoder_effective(backend,detail,requested):
+    if backend=='native':return requested
+    variant=detail.get('selected',{}).get('variants',{}).get('decode')
+    if backend=='sm8-accelerated' and variant and detail.get('accelerated_vae_calls',{}).get('decode',0)>0:
+        return 'FP16 TensorRT ('+variant+')'
+    return 'portable VAE'
 
 def track_mapping(mapping, name, size):
     def released(_):_MAPPINGS.pop(name,None)
@@ -72,7 +127,7 @@ def pack(state,status,worker_log=None):
     try:
         with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED) as z:
             for path in sorted(root.glob(f'production-{run}-*.json')):z.write(path,path.name)
-            z.writestr('job-summary.json',json.dumps({'status':status,'run_id':run,'backend':state.get('backend'),'frames':state.get('frames',0),'reason':state.get('reason'),'error':state.get('error'),'cleanup_error':state.get('cleanup_error'),'memory':state.get('memory',[]),'setup_report_paths':[p.name for p in sorted(state.get('setup_reports',[]))]},indent=2))
+            z.writestr('job-summary.json',json.dumps({'status':status,'run_id':run,'backend':state.get('backend'),'frames':state.get('frames',0),'reason':state.get('reason'),'error':state.get('error'),'cleanup_error':state.get('cleanup_error'),'memory':state.get('memory',[]),'hardware':state.get('hardware'),'runtime':state.get('runtime_info'),'source_fingerprints':state.get('source_fingerprints'),'configuration':state.get('report_config'),'routing_decisions':state.get('routing_log',[]),'setup_report_paths':[p.name for p in sorted(state.get('setup_reports',[]))]},indent=2))
             z.writestr('setup-log.txt','\n'.join(state.get('setup_log',[])))
             z.writestr('production-log.txt','\n'.join(state.get('production_log',[])))
             if worker_log is not None and worker_log.is_file():z.write(worker_log,'worker-log.txt')

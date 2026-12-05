@@ -131,7 +131,27 @@ def rms_rope(x,w,cos,sin):
     return torch.stack((cos*a-sin*b0,sin*a+cos*b0),dim=-1).reshape(b,l,h,d).to(torch.bfloat16).to(x.dtype)
 
 
-def fingerprint(fn):return hashlib.sha256(ast.dump(ast.parse(textwrap.dedent(inspect.getsource(fn))).body[0],include_attributes=False).encode()).hexdigest()
+def canonical_source_ast(node):
+    """Stable named-field serialization matching Python 3.13 ast.dump defaults.
+
+    Empty list fields are omitted; optional None fields are omitted, but literal
+    None values (Constant/MatchSingleton) and list elements are retained. No
+    source whitelists are broadened, and no formatting or location is hashed.
+    """
+    if isinstance(node,ast.AST):
+        fields=[]
+        for name,value in ast.iter_fields(node):
+            if isinstance(value,list) and not value:continue
+            if value is None and not (isinstance(node,(ast.Constant,ast.MatchSingleton)) and name=='value'):continue
+            fields.append(name+'='+canonical_source_ast(value))
+        return type(node).__name__+'('+', '.join(fields)+')'
+    if isinstance(node,list):return '['+', '.join(map(canonical_source_ast,node))+']'
+    return repr(node)
+
+
+def fingerprint(fn):
+    node=ast.parse(textwrap.dedent(inspect.getsource(fn))).body[0]
+    return hashlib.sha256(canonical_source_ast(node).encode()).hexdigest()
 
 # Exact installed block/attention source from v0.4.3 report. Unknown upstream changes fail closed.
 BLOCK_HASH='7f6e5711851e37562424e95521c415fa2035923e5c1f405e2370d02b45266438'
