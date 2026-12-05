@@ -5,7 +5,7 @@ Never change the frozen FP16/BF16 control or original checkpoint.
 import math
 import torch
 
-POLICIES=('resample-one','resample','spatial','broad','spatial-early','spatial-late','spatial-tight','spatial-equalized')
+POLICIES=('resample-one','resample','spatial','broad','spatial-early','spatial-late','spatial-tight','spatial-equalized','spatial-no-resample')
 
 def selected(name,shape,policy):
     if policy=='all':return True  # legacy diagnostic only
@@ -15,6 +15,7 @@ def selected(name,shape,policy):
     if any(s in name for s in ('.attn_','.conv_in.','.conv_out.','shortcut','nin_shortcut')):return False
     if policy.startswith('spatial'):
         if tuple(shape[-2:])!=(3,3):return False
+        if policy=='spatial-no-resample' and 'sample.conv.weight' in name:return False
         if policy=='spatial-early':return any(t in name for t in ('.down.0.','.down.1.'))
         if policy=='spatial-late':return any(t in name for t in ('.down.2.','.down.3.','.mid.'))
         return True

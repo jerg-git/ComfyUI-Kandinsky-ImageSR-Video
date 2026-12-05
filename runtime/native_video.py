@@ -264,7 +264,14 @@ def session(device,site,source,checkpoint,config_file,cache,output_file,mode,per
     if detail_area:
         from kandinsky_graph_lab.production_geometry import area_detail
     host_buffer=torch.empty((1,*(output_hw if detail_area else canvas if production else (2160,3840)),3),dtype=torch.float32 if detail_area else intermediate,device='cpu',pin_memory=True)
+    cancel_grid=None
+    if production and production.get('grid_cancel',False):
+        if atlas_dec or atlas_enc or whole_tile or dec_pair or enc_pair or smooth_mode or pipeline or batch!=1 or reduced:
+            raise RuntimeError('Grid correction requires standard native single-tile graph path')
+        from grid_cancel import GridCancel
+        cancel_grid=GridCancel(device,production=True)
     def render(px):
+        grid_stats=[]
         checks=[]
         events=[]
         tick=time.perf_counter()
@@ -292,6 +299,12 @@ def session(device,site,source,checkpoint,config_file,cache,output_file,mode,per
             if atlas_dec:latent_blend(za,zw,z,lwins[idx],y//8,u//8)
             else:
                 a=decode(z,checks)[0]
+                if cancel_grid is not None:
+                    def grid_stage():
+                        q,stats=cancel_grid(a,gpu[0,y:y+th,u:u+tw])
+                        grid_stats.append(stats)
+                        return q
+                    a=stage('grid_cancel',grid_stage)
                 acc[y:y+th,u:u+tw]+=a*wins[idx]
                 weight[y:y+th,u:u+tw]+=wins[idx]
         def whole(px):
@@ -395,6 +408,10 @@ def session(device,site,source,checkpoint,config_file,cache,output_file,mode,per
         sums=defaultdict(float)
         for k,a,b in events:sums[k]+=a.elapsed_time(b)
         detail=dict(wall_s=time.perf_counter()-tick,stage_event_ms=dict(sums),tile_count=nt,encoder_tiles=len(et)-len(smooth_ids),decoder_tiles=len(dt)-len(smooth_ids))
+        if cancel_grid is not None:
+            if len(grid_stats)!=nt:raise RuntimeError('Missing grid correction execution')
+            gstats=torch.stack(grid_stats).mean(0).cpu().tolist()
+            detail['grid_cancel']=dict(zip(('gate_mean','active_block_fraction','template_rms','correction_rms','mean_tile_max_correction','split_agreement'),gstats))
         if concurrent:
             spans=[(base.elapsed_time(a),base.elapsed_time(b)) for name,a,b in events if name in ('encode','transformer','decode_blend')]
             from kandinsky_graph_lab.frontier054 import interval_overlap

@@ -93,7 +93,7 @@
     "runtime_data/strong_vae_assignments.json": "fa71fe784ecad49ba51ebacac81df35644b234de311f206aa5faf750c428bf71",
     "universal_decoder.py": "e19dc42ca339885e13f4f3af4618aa9871ccc13d5c3a55b36db6535694146f34",
     "rtx_vae.py": "2cabc5ff65d517f9290dba79b38bb62bf414127ed578be6eeae57a4703471347",
-    "fp8_vae.py": "74dba9584f4b205c8c48df95ec485047695a519c66e37696da136e339f8abd03",
+    "fp8_vae.py": "fab587e9811d7506f47bb620d196735da658192faf2e2fa891ef00e3235a5a43",
     "runtime_data/universal_decoder_v1.bin": "dd0595be340c5f216ea0c8901e698a8b8233251606cfa5e0dc684dc62f52ebf9"
   },
   {
@@ -128,7 +128,7 @@
     "runtime_data/strong_vae_assignments.json": "fa71fe784ecad49ba51ebacac81df35644b234de311f206aa5faf750c428bf71",
     "universal_decoder.py": "e19dc42ca339885e13f4f3af4618aa9871ccc13d5c3a55b36db6535694146f34",
     "rtx_vae.py": "2cabc5ff65d517f9290dba79b38bb62bf414127ed578be6eeae57a4703471347",
-    "fp8_vae.py": "74dba9584f4b205c8c48df95ec485047695a519c66e37696da136e339f8abd03",
+    "fp8_vae.py": "fab587e9811d7506f47bb620d196735da658192faf2e2fa891ef00e3235a5a43",
     "runtime_data/universal_decoder_v1.bin": "dd0595be340c5f216ea0c8901e698a8b8233251606cfa5e0dc684dc62f52ebf9"
   },
   {
@@ -163,7 +163,7 @@
     "runtime_data/strong_vae_assignments.json": "fa71fe784ecad49ba51ebacac81df35644b234de311f206aa5faf750c428bf71",
     "universal_decoder.py": "c5371f99a52634175542a0257306dbc79dc9eba80e2aa83f514625411bc77b26",
     "rtx_vae.py": "14d589e2cc98607d663bb1f53d485beec7683aebf734dbf36e1f10ada6aa910e",
-    "fp8_vae.py": "cd2d8bea31d6e2ab26cbabad3aa2672a143e6ce6fc350198d30c183898741793",
+    "fp8_vae.py": "36bfc2d288d1544e71e5f39562c625671bd027a9ac304b1f57947499a7f54eb0",
     "runtime_data/universal_decoder_v1.bin": "dd0595be340c5f216ea0c8901e698a8b8233251606cfa5e0dc684dc62f52ebf9"
   }
 ]

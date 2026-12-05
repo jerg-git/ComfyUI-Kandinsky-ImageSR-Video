@@ -58,6 +58,27 @@ def native_target_plan(geom,policy=TARGET_POLICIES[0]):
     q.update(metadata,output_hw=[oh,ow],requested_conditioning=geom['conditioning'],requested_size_mode=geom['size_mode'],detail_strategy='native-scale-area',target_decision='Native scale + area downsample')
     return q
 
+def production_target_plan(geom,policy=TARGET_POLICIES[0]):
+    """Balanced: largest supported clean scale without discarding source pixels.
+    Exact output canvas; odd target sizes retain the tested floor pre-resize then
+    exact final interpolation. Maximum quality and same-size detailing unchanged.
+    """
+    if policy not in TARGET_POLICIES:raise ValueError('Invalid target rendering preference')
+    if policy==TARGET_POLICIES[1] or geom['size_mode']!='Direct target' or geom['output_hw']==geom['source_hw']:
+        return native_target_plan(geom,policy)
+    h,w=geom['source_hw'];oh,ow=geom['output_hw']
+    if oh<h or ow<w:return geom
+    factor=next((f for f in (4,2) if oh//f>=h and ow//f>=w),None)
+    direct=len(layout(geom['canvas_hw'],TILE,geom['overlap'])[0])
+    if factor is None:
+        return dict(geom,conditioning=2,target_policy=policy,target_decision='Direct target (below 2x)',direct_tiles=direct,native_scale_tiles=None)
+    pre=[oh//factor,ow//factor]
+    mode='Direct target' if pre==[h,w] else 'Exact - efficient pre-resize'
+    return dict(geom,conditioning=factor,size_mode=mode,target_policy=policy,
+                target_decision='Direct integer conditioning' if mode=='Direct target' else 'Integer-scale pre-resize',
+                pre_resize_hw=pre,direct_tiles=direct,native_scale_tiles=None)
+
+
 def area_detail(x,neural_hw,output_hw,intermediate):
     # Match the 2x diagnostic: round to the existing download precision,
     # convert to FP32, crop padding, then area interpolation.

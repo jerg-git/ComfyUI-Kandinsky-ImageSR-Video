@@ -8,7 +8,7 @@ from . import compile_cache as cc
 from .execution import capabilities
 from .rtx_runtime import discover, inside
 from .standalone import unload_managed
-from .production_geometry import plan,layout,MODES,TILE,native_detail_plan,valid_chunk,native_target_plan,TARGET_POLICIES
+from .production_geometry import plan,layout,MODES,TILE,native_detail_plan,valid_chunk,native_target_plan,production_target_plan,TARGET_POLICIES
 from . import hardware
 from .execution import RestoreFailure
 from . import universal_decoder as ud
@@ -38,7 +38,7 @@ def stamp(path):
 
 def source_hashes():
     here=Path(__file__).parent
-    names=('native_video.py','segmented_sage.py','sage_backend.py','packed_replica.py','transformer_accel.py','quantized.py','pipeline_engine.py','frontier055.py','consolidation.py','production.py','production_worker.py','production_geometry.py','hardware.py','parallel_benchmark.py','rtx_runtime.py','private_runtime.py','setup_worker.py','sage_setup.py','production_controls.py','production_progress.py','spatial.py','lifecycle.py','production_transport.py','setup_progress.py','production_diagnostics.py','runtime_data/precision_policy.json','runtime_data/final_vae_policies.json','runtime_data/frozen_vae_assignments.json','runtime_data/strong_vae_assignments.json','universal_decoder.py','rtx_vae.py','fp8_vae.py','runtime_data/universal_decoder_v1.bin','full_graph_probe.py')
+    names=('native_video.py','grid_cancel.py','segmented_sage.py','sage_backend.py','packed_replica.py','transformer_accel.py','quantized.py','pipeline_engine.py','frontier055.py','consolidation.py','production.py','production_worker.py','production_geometry.py','hardware.py','parallel_benchmark.py','rtx_runtime.py','private_runtime.py','setup_worker.py','sage_setup.py','production_controls.py','production_progress.py','spatial.py','lifecycle.py','production_transport.py','setup_progress.py','production_diagnostics.py','runtime_data/precision_policy.json','runtime_data/final_vae_policies.json','runtime_data/frozen_vae_assignments.json','runtime_data/strong_vae_assignments.json','universal_decoder.py','rtx_vae.py','fp8_vae.py','runtime_data/universal_decoder_v1.bin','full_graph_probe.py')
     current={n:hashlib.sha256((here/n).read_bytes()).hexdigest() for n in names}
     return report_only_identity(here,current,"native")
 
@@ -146,7 +146,8 @@ def load_profile(user,ident,site,pending=False,precision=None):
         previous078d=json.loads((Path(__file__).parent/'v078d_profile_code_hashes.json').read_text())
         alpha5=json.loads((Path(__file__).parent/'alpha5_profile_code_hashes.json').read_text())
         legacy=json.loads((Path(__file__).parent/'v010_legacy_profile_code_hashes.json').read_text())
-        migrate=not pending and old.get('code') in (previous,previous076,previous077,previous078,previous078a,previous078b,previous078c,previous078d,*alpha5,*legacy) and 'code' in ident and {k:v for k,v in old.items() if k!='code'}=={k:v for k,v in ident.items() if k!='code'}
+        alpha9h=json.loads((Path(__file__).parent/'alpha9h_profile_code_hashes.json').read_text())
+        migrate=not pending and old.get('code') in (previous,previous076,previous077,previous078,previous078a,previous078b,previous078c,previous078d,*alpha5,*legacy,*alpha9h) and 'code' in ident and {k:v for k,v in old.items() if k!='code'}=={k:v for k,v in ident.items() if k!='code'}
         if not migrate:raise RuntimeError('Production profile incompatible with current model/runtime/code; rerun setup')
     cfg=p['config']
     validate_options(cfg['frontier_options'])
@@ -591,7 +592,9 @@ class KandinskyImageSRProduction:
                         if link[1]!=0 or loader['class_type']!='VAELoader' or loader['inputs']['vae_name']!=vae_checkpoint:raise ValueError('VAE loader mismatch')
                     except (TypeError,KeyError,IndexError,ValueError) as e:raise ValueError('Native requires direct matching VAELoader') from e
                     profile=prepare_native(user,model,vae,image,vae_checkpoint,upstream,folder_paths,acceleration,decoder_precision=decoder_precision)
-                    native_geom=native_target_plan(geom,target_policy) if strict_native else geom
+                    native_geom=production_target_plan(geom,target_policy) if strict_native else geom
+                    native_geom=dict(native_geom,grid_cancel=os.environ.get('KANDINSKY_GRID_CANCEL','1')!='0')
+                    v.log('Adaptive grid correction: '+('on' if native_geom['grid_cancel'] else 'off (environment override)'))
                     profile['config']['production_geometry']=native_geom
                     profile['config']['creativity']=native_geom['creativity']
                     state['native_geometry']=native_geom
