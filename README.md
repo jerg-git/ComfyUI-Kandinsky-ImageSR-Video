@@ -2,7 +2,7 @@
 
 Full-neural video upscaling and same-resolution detailing with [Kandinsky ImageSR 2.0 Prune 2.7B](https://huggingface.co/lvladikov/Kandinsky-ImageSR-2.0-Prune-2.7B). An independent LVNodes companion with one hardware-adaptive workflow, VHS Meta Batch support and audio passthrough. Every frame receives neural inference.
 
-## v0.2.1
+## v0.2.2
 
 - RTX 30/40-series: automatic, locally qualified TensorRT VAE, transformer, staging, PCA, selective Ada FP8 and CUDA graph speedups. Optional unrestricted numerical quality screening, off by default.
 - Blackwell: qualified native NVFP4/Sage3/TensorRT acceleration, source-preserving Balanced scaling and adaptive grid cancellation.
@@ -10,7 +10,7 @@ Full-neural video upscaling and same-resolution detailing with [Kandinsky ImageS
 
 See [release notes](RELEASE_NOTES.md) for details and validation limits.
 
-**RTX 40-series performance:** Earlier community testing on an RTX 4080 reported approximately +100–108% rendering throughput versus v0.1.1, before TensorRT VAE acceleration. A conditional extrapolation using the RTX 4060 Ti's measured incremental VAE gain suggests approximately +240% (3.4x) versus v0.1.1 on that 4080 workload if comparable gains qualify. This projection is not a measured v0.2.1 result or a guarantee. See the [release notes](RELEASE_NOTES.md) for benchmark conditions and assumptions.
+**RTX 40-series performance:** In v0.2.1, an RTX 4080 tester measured 1.287 FPS delivery (~0.78 s/frame), excluding qualification, versus a historical 2.91 s/frame in v0.1.1 on the same 1408x832 to 1828x1080 workload: **3.75x throughput (+275%)**, with no visible degradation reported versus Alpha11. An RTX 4060 Ti achieved 2.85x matched throughput versus the upstream reference at 1964x1080 with guarded PCA active. These are measured v0.2.1 results, not new v0.2.2 benchmarks or universal guarantees. See [release notes](RELEASE_NOTES.md).
 
 ## Installation / upgrade
 
@@ -55,7 +55,7 @@ Choose Video Input Method 1 for a local path or 2 for upload. Keep the shared se
 
 **Setup and caching:** First qualification can take several minutes; use a representative short clip (at least six frames recommended). Matching completed profiles skip benchmarking. New input/output geometry, model, runtime, precision or quality policy can require qualification; compatible engines may be reused. Normal worker startup and warm-up still occur. Automatic may fall back before delivery, without switching backend mid-video.
 
-**Unrestricted RTX 30/40-Series Speedups (Experimental):** Off by default. Bypasses numerical similarity gates on eligible Automatic routes, while retaining shape, finite-output, gross flat-frame collapse, execution and speed checks. May introduce visual artifacts or alter details; test a short sample first. Guarded and unrestricted profiles are separate. No effect on Blackwell. Guarded mode uses real-frame RMSE/P99/max limits of 1.5%/6%/60%, outlier coverage of 0.2% above 15% error, worst 16x16 patch RMSE of 10%, and gradient RMSE/P99/max limits of 1.5%/6%/30%. These are provisional numerical screens, not perceptual guarantees.
+**Unrestricted RTX 30/40-Series Speedups (Experimental):** Off by default. Bypasses numerical similarity gates on eligible Automatic routes, while retaining shape, finite-output, gross flat-frame collapse, execution and speed checks. May introduce visual artifacts or alter details; test a short sample first. Guarded and unrestricted profiles are separate. Unrestricted has no minimum percentage speed gain and retains the exact compatible guarded winner unless a different route measures faster in the matched comparison. Guarded requires a 3% gain. First-time unrestricted qualification can take longer; completed matching profiles skip repeat benchmarks. Actual FPS can vary. No effect on Blackwell. Guarded mode uses real-frame RMSE/P99/max limits of 1.5%/6%/60%, outlier coverage of 0.2% above 15% error, worst 16x16 patch RMSE of 10%, and gradient RMSE/P99/max limits of 1.5%/6%/30%. These are provisional numerical screens, not perceptual guarantees.
 
 **Balanced scaling (qualified Blackwell native):** Uses clean 2x or 4x conditioning without downscaling source dimensions where applicable; pre-resizes noninteger targets at or above 2x. Below 2x uses direct target processing with 2x conditioning. Maximum quality can supersample and cost more tiles. Adaptive grid cancellation is enabled on the native path, including detailing; set `KANDINSKY_GRID_CANCEL=0` before launching ComfyUI to disable it temporarily.
 

@@ -33,6 +33,7 @@ def main():
     ident=prod.identity(model,vae,job['vae_name'],upstream,folder_paths)
     if ident!=job['identity']:raise RuntimeError('Isolated model/VAE/runtime identity differs from parent')
     frames=torch.load(root/'qualification.pt',map_location='cpu',weights_only=True)
+    if job.get('unrestricted') and not job.get('guard_job'):raise RuntimeError('Unrestricted setup requires exact guarded counterpart')
     s,row=qualify(job,upstream,model,vae,frames,root,stage);del frames
     prod.atomic_json(root/'ready.json',{'status':'accepted' if s is not None else 'rejected','reason':row.get('reason'),'selected':row.get('selected'),'reused':row.get('reused',False)})
     if s is None:return

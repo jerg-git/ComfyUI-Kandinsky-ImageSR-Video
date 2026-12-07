@@ -47,6 +47,25 @@ def alpha12f_key(inputs):
     except (OSError,ValueError,TypeError):return None
 
 
+def v021_key(inputs):
+    try:
+        code=json.loads((Path(__file__).parent/'runtime_data/v021_sm8_legacy_code.json').read_text())
+        return hashlib.sha256(json.dumps(dict(inputs,code=code),sort_keys=True).encode()).hexdigest()
+    except (OSError,ValueError,TypeError):return None
+
+
+def prior_key(inputs,cache):
+    for previous in (v021_key(inputs),alpha12f_key(inputs),alpha12c_key(inputs),alpha12_key(inputs),legacy_key(inputs)):
+        if not previous:continue
+        try:
+            prior=json.loads((cache.parent/previous/'profile.json').read_text())
+            from .sm8_quality import POLICY,PREVIOUS_POLICY,policy
+            allowed=(POLICY,PREVIOUS_POLICY,policy(True)) if inputs.get('extra',{}).get('__sm8_unrestricted__') else (POLICY,PREVIOUS_POLICY)
+            if prior.get('identity')==previous and prior.get('status')=='accepted' and prior.get('quality_policy') in allowed:return previous
+        except (OSError,ValueError,TypeError):pass
+    return None
+
+
 def recover_legacy(cache,old_key,key,unrestricted=False):
     """Exact prior incumbent migration after early worker failure.
     Original cache remains immutable. No unqualified engine or graph is promoted.
@@ -177,7 +196,7 @@ def prepare(state,model,vae,image,geom,acceleration,preference,checkpoint,prompt
         except (OSError,ValueError):continue
         if row.get('identity')!=key:continue
         if row.get('status') in ('rejected','worker_failed'):
-            if advanced:continue
+            if advanced or unrestricted:continue
             note('SM8.x cached rejection: '+str(row.get('reason'))[:600]+'; using portable');return None
         if path==profile and row.get('status')=='accepted':
             try:
@@ -190,22 +209,18 @@ def prepare(state,model,vae,image,geom,acceleration,preference,checkpoint,prompt
                 for engine in cache.glob('*.engine'):engine.unlink(missing_ok=True)
     root=state.get('report_root')
     report=root/f'production-{state["run_id"]}-sm8-profile.json' if root is not None else None
-    old_key=legacy_key(inputs)
-    # Prefer the newest exact accepted profile. Always retry the repaired PCA
-    # frontier on an Advanced run, even if the predecessor marked it complete.
-    for previous in (alpha12f_key(inputs),alpha12c_key(inputs),alpha12_key(inputs)):
-        if not previous:continue
-        try:
-            prior=json.loads((cache.parent/previous/'profile.json').read_text())
-            if prior.get('identity')==previous and prior.get('status')=='accepted':
-                old_key=previous
-                if not profile.exists() and set(prior['selected']['variants'])=={'encode','decode'}:
-                    migrated=recover_legacy(cache,previous,key,unrestricted)
-                    if migrated:
-                        note('SM8.x migrated exact prior validated VAE profile; automatic frontier eligible for retry')
-                break
-        except (OSError,ValueError,KeyError,TypeError):pass
+    old_key=prior_key(inputs,cache)
+    if old_key and not profile.exists() and not unrestricted:
+        migrated=recover_legacy(cache,old_key,key,False)
+        if migrated:note('SM8.x migrated exact prior guarded engines; requalifying new speed policy')
     job=dict(key=key,unrestricted=unrestricted,engine_donor_cache=str(cache.parent/donor_key),engine_donor_key=donor_key,allow_fp8=allow_fp8,legacy_cache=str(cache.parent/old_key) if old_key else None,legacy_key=old_key,identity=ident,advanced=advanced,upstream_quantized=quantized,geometry=geom,hardware=state['hardware'],preference=preference,allow_downloads=allowed,cache=str(cache.resolve()),user=str(user.resolve()),output=str(Path(folder_paths.get_output_directory()).resolve()),models_dir=str(Path(folder_paths.models_dir).resolve()),device=str(device),model_name=model.name,precision=str(model.precision),vae_name=checkpoint,python_paths=[str(Path(inspect.getfile(folder_paths)).resolve().parent)])
+    if unrestricted:
+        gkey,ginputs=make_key(ident,geom,state['hardware'],preference,allowed,other_extras)
+        gcache=cache.parent/gkey;gcache.mkdir(parents=True,exist_ok=True)
+        gold=prior_key(ginputs,gcache)
+        if gold and not (gcache/'profile.json').exists():recover_legacy(gcache,gold,gkey,False)
+        guard=dict(job,key=gkey,cache=str(gcache.resolve()),unrestricted=False,legacy_cache=str(cache.parent/gold) if gold else None,legacy_key=gold,engine_donor_cache=None,engine_donor_key=None)
+        job['guard_job']=guard
     state['sm8_failure_path']=failure;state['sm8_key']=key
     try:
         prod.unload_managed(mm,model,vae,device,v.sync,require_clear=True)
@@ -214,6 +229,31 @@ def prepare(state,model,vae,image,geom,acceleration,preference,checkpoint,prompt
         return worker
     except Exception as e:
         if v.cancellation(e) or isinstance(e,prod.RestoreFailure):raise
+        if unrestricted:
+            guard=job['guard_job'];gprofile=Path(guard['cache'])/'profile.json'
+            try:
+                incumbent=json.loads(gprofile.read_text())
+                if incumbent.get('identity')!=guard['key'] or incumbent.get('status')!='accepted':raise RuntimeError('No validated guarded fallback')
+                note('Unrestricted qualification failed; recovering guarded route: '+str(e)[-400:])
+                if report is not None and report.is_file():
+                    shutil.copyfile(report,report.with_name(report.name.replace('-sm8-profile','-unrestricted-attempt')))
+                worker=Worker(user,dict(guard,advanced=False,reuse_only=True),image,progress,report)
+                # Save a completed safe fallback for ordinary future ON runs;
+                # Advanced may explicitly retry the interrupted frontier.
+                try:
+                    incumbent.update(qualification_finished=True,frontier_complete=False,advanced_complete=False)
+                    prod.atomic_json(gprofile,incumbent)
+                    migrated=recover_legacy(cache,guard['key'],key,True)
+                    if migrated:
+                        token=hashlib.sha256(json.dumps({k:incumbent.get(k) for k in ('identity','selected','engines','runtime','runtime_version','quality_policy')},sort_keys=True).encode()).hexdigest()
+                        migrated.update(guard_token=token,guarded_floor=True,guarded_fallback=True,qualification_finished=True,frontier_complete=False,advanced_complete=False,minimum_incremental_gain=0.,minimum_final_gain=0.,unrestricted_failure=str(e)[-1000:])
+                        prod.atomic_json(profile,migrated)
+                    (gprofile.parent/'worker_failure.json').unlink(missing_ok=True)
+                except (OSError,ValueError,TypeError,KeyError):pass
+                failure.unlink(missing_ok=True);return worker
+            except Exception as retry:
+                if v.cancellation(retry) or isinstance(retry,prod.RestoreFailure):raise
+                note('Guarded recovery unavailable: '+str(retry)[-500:]);return None
         # A disposable benchmark worker can time out or crash after screening a useful route.
         # Restart exactly once from its accepted checkpoint; do not rerun experimental trials.
         try:incumbent=json.loads(profile.read_text())

@@ -2,7 +2,7 @@
 # Keep runtime modules together without changing their package names or source hashes.
 from pathlib import Path as _Path
 __path__.append(str(_Path(__file__).resolve().parent / 'runtime'))
-VERSION = '0.2.1'
+VERSION = '0.2.2'
 from .production_controls import KandinskyImageSRUniversal
 NODE_CLASS_MAPPINGS = {'KandinskyImageSRUniversal': KandinskyImageSRUniversal}
 NODE_DISPLAY_NAME_MAPPINGS = {'KandinskyImageSRUniversal': 'Kandinsky ImageSR Video'}

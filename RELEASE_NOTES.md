@@ -1,32 +1,27 @@
-# v0.2.1 — Faster, hardware-adaptive video upscaling
+# v0.2.2 — Reliable unrestricted acceleration selection
 
-This release consolidates the v0.2.0 alpha series into one production workflow, with particular improvements for RTX 30/40-series GPUs. Every frame still receives full neural reconstruction.
+A focused RTX 30/40-series qualification and cache update, building on v0.2.1's measured acceleration gains.
 
 ## What's new
 
-- **RTX 30/40-series acceleration:** Automatic qualification of compatible TensorRT VAE encoding/decoding, optimized transformer attention, compiled math and GPU staging. Includes local PCA decoder compression, selective FP8 decoding on supported Ada GPUs, and CUDA graph replay where beneficial. The fastest qualifying combination is selected automatically; results vary by hardware and workload.
-- **No diagnostic setup required:** Eligible acceleration paths qualify in normal Automatic mode. Basic and Advanced reports remain optional; both are off by default.
-- **More flexible quality screening:** Updated guarded numerical thresholds and an off-by-default **Unrestricted RTX 30/40-Series Speedups (Experimental)** option. Unrestricted mode bypasses numerical similarity limits, not hardware, execution, output sanity or speed checks. It may introduce visual artifacts: test a short sample before longer jobs.
-- **Expanded runtime compatibility:** Isolated, checksum-verified TensorRT RTX and ONNX provisioning for supported x64 Windows/Linux CPython 3.10–3.14 and CUDA 12/13 combinations (Linux glibc 2.28+). Fixed Python 3.12/CUDA 13 compatibility and a PCA export tensor-lifecycle issue. No shared Python dependency upgrades.
-- **Blackwell image quality:** Source-preserving Balanced scaling and adaptive grid-artifact cancellation on the qualified native path, retained from the alpha series. Existing Blackwell acceleration code is unchanged from Alpha12g.
-- **Setup and reliability:** Compatible engines are reused where possible, completed profiles skip repeat qualification, and failed candidates retain or recover a qualifying incumbent. Improved stage-specific diagnostics and partial reports.
+- **Unrestricted RTX 30/40-Series Speedups (Experimental)** is now a superset of the guarded policy at route selection. The exact compatible guarded winner is retained unless another unrestricted route measures faster on the same warmed sample. No minimum percentage speed gain and no numerical image-similarity limits apply in unrestricted mode. Execution, finite output, shape, catastrophic flat-output sanity and hardware checks remain mandatory. Test a short sample before longer jobs; unrestricted processing may visibly alter detail.
+- **Guarded qualification:** retains v0.2.1 numerical quality limits and lowers the minimum incremental and final speed gain to 3%. Refreshes incumbent timings and repeats borderline candidate measurements; unrestricted candidates and the final head-to-head comparison use three timed samples per route.
+- **Reusable profiles:** guarded and unrestricted quality policies remain separate. Unrestricted qualification establishes the compatible guarded route first, compares the final candidates, and caches the winning route against that guarded identity. Compatible v0.2.1 engines are reused when available; old profiles may require one-time requalification. If unrestricted qualification fails, the guarded route is recovered when available.
+- Blackwell acceleration, Balanced scaling, adaptive grid cancellation, workflow and dependencies are unchanged. Every frame still receives full neural inference.
 
-## RTX 40-series performance versus v0.1.1
+## Measured community performance in v0.2.1
 
-- **Measured historical improvement (RTX 4080): approximately 100–108% higher throughput (2.0–2.08x).** On the same 1408x832 to 1828x1080 workload, the community tester reported 2.91 s/frame in v0.1.1 versus 1.40–1.46 s/frame in earlier v0.2.0 alphas, before TensorRT VAE acceleration was available on their installation.
-- **Conditional v0.2.1 projection: approximately +240% throughput (3.4x) versus v0.1.1 on that RTX 4080 workload** if its newly available TensorRT VAE paths deliver the same incremental gain as the RTX 4060 Ti's matched test (12.98 s to 7.62 s for four frames, or 1.70x). This would correspond to about 0.86 s/frame instead of 2.91 s/frame. This is an illustrative cross-GPU extrapolation, not a measured v0.2.1 benchmark or a guaranteed result. PCA or other optional accelerations may add gains if they qualify; no extra gain is assumed in this projection.
-- **Measured matched reference (RTX 4060 Ti): approximately 2.74x throughput (+174%) versus the upstream reference**, not versus v0.1.1. Different comparison baselines should not be conflated.
+| GPU / workload | Measured result | Comparison |
+|---|---:|---|
+| RTX 4080, 1408x832 to 1828x1080, INT8 ConvRot + FP16, 64 frames | 1.287 FPS delivery (~0.78 s/frame), excluding setup | 3.75x (+275%) vs tester's historical v0.1.1 timing of 2.91 s/frame; ~1.8x vs Alpha11 |
+| RTX 4060 Ti, 1280x704 to 1964x1080, INT8 ConvRot | 0.552 renderer FPS with guarded PCA; 0.541 FPS delivery | 2.85x (+185%) in matched qualification vs upstream reference, not v0.1.1 |
 
-These figures concern rendering throughput, excluding first-time qualification; actual end-to-end performance varies with GPU, model, resolution, runtime and selected acceleration path. No comparable v0.1.1-to-v0.2.1 measurement is available for RTX 30-series hardware.
+RTX 4080: TensorRT VAE encoding and decoding both qualified with Python 3.12/CUDA 13, automatically provisioned. The tester reported no visible degradation versus Alpha11 in the selected configuration. Qualification took 175 seconds including provisioning and builds. RTX 4060 Ti: guarded PCA activated; unrestricted narrowly missed the old 5% speed gate, motivating this release. These are historical v0.2.1 measurements, not measured v0.2.2 gains or universal GPU guarantees. Renderer-only and delivery throughput are distinguished; first-time setup is excluded. No equivalent v0.1.1-to-v0.2.1 comparison is available for RTX 30-series.
 
-## Upgrading
+## Upgrade
 
-Replace the previous custom-node folder with this release, keep the ComfyUI user/cache directory, restart ComfyUI and refresh the browser. Open the supplied `workflow/kandinsky-production.json` if you need the updated controls. Use Automatic acceleration; enable trusted downloads only if you accept private verified dependency provisioning.
+Replace the custom-node folder, retain your ComfyUI user/cache directory, restart ComfyUI and refresh the browser. Keep Automatic acceleration. Unrestricted remains off by default. Basic and Advanced reports are optional; they are not needed for normal acceleration.
 
-A first qualification or changed model, geometry, runtime, decoder precision or quality policy may take several minutes. Matching completed profiles reuse their selected route. Guarded and unrestricted profiles are separate. For a new configuration, use a short representative clip first.
+First-time unrestricted setup may take longer because it establishes the guarded route and evaluates unrestricted candidates. A matching completed profile skips repeat qualification. A changed model, geometry, runtime, decoder precision or guarded winner may require requalification. The guarded floor is a matched benchmark selection rule, not a guarantee of identical or higher real-world FPS on every run; GPU load, thermal state, footage and startup cost can vary. If no eligible guarded accelerated route exists, unrestricted qualifies against the normal reference and may fall back. The new policy has been CPU/mock tested; native GPU qualification and perceptual quality of newly selected experimental routes remain to be field-validated.
 
-## Validation and limitations
-
-Earlier community builds achieved up to approximately **2.74x matched acceleration over the upstream reference on an RTX 4060 Ti** at 1964x1080 output, with no visible degradation reported for the selected route. This is a historical matched benchmark, not a guaranteed v0.2.1 speedup. PCA export/build execution was subsequently confirmed on that card; activation under the revised default quality policy and unrestricted mode has not yet been field-validated. The broader runtime matrix has been selection-tested, not GPU-tested in every environment. FP8 and CUDA graph replay may provide no benefit on some GPUs and are not selected when slower. Other configurations may fall back to portable processing.
-
-Thanks to the RTX 4060 Ti and RTX 4080 community testers, including skyrimer3d, for their detailed reports and compatibility feedback.
+Thanks to our RTX 4060 Ti and RTX 4080 community testers, including skyrimer3d, for their detailed reports and continued feedback.
