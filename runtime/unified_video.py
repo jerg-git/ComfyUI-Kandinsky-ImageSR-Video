@@ -50,13 +50,19 @@ class UnifiedVideo(StableUniversal):
         schema['required']['acceleration']=( [AUTO,COMPAT,'Safe mode'],{'tooltip':'Automatic: qualified Blackwell native, otherwise optimized portable. Compatibility: optimized portable. Safe mode: original conservative portable.'})
         schema['optional']['attention_backend']=(list(ATTENTION),{'default':ATTENTION[0],'tooltip':'Portable attention only. Auto initially prefers installed Kitchen, then Sage2, then PyTorch SDPA. Ampere/Ada compares qualified alternatives before output. The qualified native path retains Sage3. Explicit attention choices fail visibly if unavailable.'})
         schema['optional']['generate_report']=('BOOLEAN', {'default':False,'label_on':'On','label_off':'Off','tooltip':'Save a local diagnostic ZIP for troubleshooting (all acceleration modes). Off by default; no automatic upload. Includes timings, hardware, backend decisions and logs. Review before sharing.'})
+        schema['optional']['advanced_benchmark']=('BOOLEAN', {'default':False,'label_on':'On','label_off':'Off','tooltip':'Detailed benchmark diagnostics and GPU timings; includes Basic report. Automatic Ampere/Ada acceleration qualifies independently of this option. A completed matching profile is reused; an incomplete qualification can be retried. No footage included or uploaded.'})
+        schema['optional']['unrestricted_rtx_speedups']=('BOOLEAN', {'default':False,'label_on':'On','label_off':'Off','tooltip':'Unrestricted RTX 30/40-Series Speedups (Experimental): bypass numerical image-quality gates on eligible Automatic Ampere/Ada routes. May introduce visual artifacts or alter reconstructed detail. Test a short sample first. Hardware, execution, output sanity and speed checks still apply.'})
+        if 'decoder_precision' in schema['optional']:
+            schema['optional']['decoder_precision'][1]['tooltip']='Blackwell decoder precision; on eligible Ada, High precision also excludes FP8 decoder challengers.'
         return schema
-    def upscale(self,*args,attention_backend=ATTENTION[0],acceleration=AUTO,generate_report=False,**kwargs):
+    def upscale(self,*args,attention_backend=ATTENTION[0],acceleration=AUTO,generate_report=False,advanced_benchmark=False,unrestricted_rtx_speedups=False,**kwargs):
         if attention_backend not in ATTENTION:raise ValueError('Unknown attention backend')
         self.preference=attention_backend
         self.safe=acceleration=='Safe mode' or attention_backend==ATTENTION[-1]
         self.allow_native=acceleration==AUTO and not self.safe
-        token=prod.REPORT_REQUEST.set(bool(generate_report))
+        self.advanced_benchmark=bool(advanced_benchmark)
+        self.unrestricted_rtx_speedups=bool(unrestricted_rtx_speedups)
+        token=prod.REPORT_REQUEST.set(bool(generate_report or advanced_benchmark))
         try:return super().upscale(*args,acceleration=COMPAT if self.safe else acceleration,**kwargs)
         finally:prod.REPORT_REQUEST.reset(token)
     def _upscale(self,*args,**kwargs):
@@ -65,6 +71,8 @@ class UnifiedVideo(StableUniversal):
         a=list(args); idx=16 # acceleration position in bound _upscale call
         if len(a)<17:raise RuntimeError('Unexpected production call signature')
         self._portable_checkpoint=a[3];self._portable_prompt=a[8];self._portable_uid=a[9]
+        from .universal_decoder import FP16
+        self._sm8_allow_fp8=(a[20] if len(a)>20 else kwargs.get('decoder_precision'))!=FP16
         owner=(id(a[6]),str(a[9]))
         active=prod.ACTIVE
         if active is not None and active.get('owner')==owner and active.get('unified_forced_portable'):
@@ -86,9 +94,18 @@ class UnifiedVideo(StableUniversal):
         from .production_diagnostics import decision
         def route(message):
             v.log(message);decision(state,message)
-        requested=(self.preference,self.safe,self.allow_native)
+        advanced=bool(getattr(self,'advanced_benchmark',False))
+        unrestricted=bool(getattr(self,'unrestricted_rtx_speedups',False) and self.allow_native and rtx_profile.eligible(state.get('hardware',{})))
+        requested=(self.preference,self.safe,self.allow_native,advanced,unrestricted)
+        if requeue==0 and advanced and state.get('report_root') is not None:
+            eligible=bool(self.allow_native and rtx_profile.eligible(state.get('hardware',{})) and geom['output_hw']!=geom['source_hw'] and geom['size_mode'] in ('Direct target','Native scale'))
+            state['advanced_benchmark']=eligible
+            prod.atomic_json(state['report_root']/f'production-{state["run_id"]}-advanced-request.json',dict(requested=True,eligible=eligible,scope='Detailed SM8.x Automatic qualification diagnostics' if eligible else 'Basic report only: advanced probes require Ampere/Ada Automatic upscaling',soft_budget_seconds=1500,hard_worker_timeout_seconds=1800,includes_basic=True))
         if requeue==0:decision(state,f'Unified request: attention={self.preference}, safe={self.safe}, automatic={self.allow_native}')
-        if requeue==0:state['unified_requested']=requested
+        if requeue==0:
+            state['unified_requested']=requested
+            state['sm8_allow_fp8']=getattr(self,'_sm8_allow_fp8',True)
+            state['sm8_unrestricted']=unrestricted
         elif state.get('unified_requested')!=requested:raise RuntimeError('Acceleration settings changed mid-video; restart video')
         if state['backend']=='native':
             try:return super()._render_chunk(state,image,model,vae,geom,acceleration,requeue,strict_native,progress)

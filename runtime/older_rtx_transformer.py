@@ -43,6 +43,26 @@ class INT8FFN:
             for m in reversed(saved):del m.forward
     def close(self):self.packed.clear()
 
+def resident_pointers(core,device):
+    """Track wrapper-subclass storage as well as ordinary registered tensors.
+    Unknown opaque quantized storage fails closed rather than capturing stale pointers.
+    """
+    result=[]
+    def walk(t,depth=0):
+        if depth>5 or not isinstance(t,torch.Tensor) or t.device!=device:raise RuntimeError('CUDA graph requires fully resident transformer storage')
+        flatten=getattr(t,'__tensor_flatten__',None)
+        if callable(flatten):
+            names,_=flatten()
+            if not names:raise RuntimeError('Opaque quantized graph storage')
+            for name in names:walk(getattr(t,name),depth+1)
+        else:
+            ptr=t.data_ptr()
+            if not ptr and t.numel():raise RuntimeError('Opaque quantized graph pointer')
+            result.append((ptr,t.device,t.dtype,tuple(t.shape),tuple(t.stride())))
+    for p in (*core.parameters(),*core.buffers()):walk(p)
+    if not result:raise RuntimeError('No verifiable transformer storage')
+    return tuple(result)
+
 class Adapter:
     def __init__(self,base,device,int8=False,graph=False):
         self.base=base;self.device=device;self.quant=INT8FFN() if int8 else None
@@ -53,8 +73,7 @@ class Adapter:
             if self.base is not None:stack.enter_context(self.base.phase(core,device))
             if self.quant is not None:stack.enter_context(self.quant.phase(core,device))
             if self.graph is not None:
-                ptrs=tuple((p.data_ptr(),p.device) for p in (*core.parameters(),*core.buffers()))
-                if any(d!=device for _,d in ptrs):raise RuntimeError('CUDA graph requires fully resident transformer')
+                ptrs=resident_pointers(core,device)
                 if self.graph_ptrs is not None and ptrs!=self.graph_ptrs:raise RuntimeError('Transformer residency changed; graph invalid')
                 self.graph_ptrs=ptrs
             yield

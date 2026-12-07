@@ -54,19 +54,20 @@ def main():
             mapping=root/f'{n}.mapping.json'
             if not mapping.is_file():raise RuntimeError('Bounded mapped transport required')
             sink=make_sink(root,json.loads(mapping.read_text()),expected,n)
-            load_wall=time.perf_counter()-tick;start=time.perf_counter();stages={};counts={};tc={};render_wall=0.;tiles=None;groups=0
+            load_wall=time.perf_counter()-tick;start=time.perf_counter();stages={};gpu_stages={};counts={};tc={};render_wall=0.;tiles=None;groups=0
             for offset in range(0,len(frames),s.base.group):
                 chunk=frames[offset:offset+s.base.group]
                 out,detail=s.render(chunk);render_wall+=detail['parent_chunk_wall_s'];groups+=1
                 tiles=detail['tiles_per_frame']
                 for k,x in detail['stage_host_wall_s'].items():stages[k]=stages.get(k,0.)+x
+                for k,x in detail.get('stage_cuda_event_ms',{}).items():gpu_stages[k]=gpu_stages.get(k,0.)+x
                 for k,x in detail['accelerated_vae_calls'].items():counts[k]=counts.get(k,0)+x
                 for k,x in detail['transformer_execution'].items():tc[k]=x if k=='int8_modules' else tc.get(k,0)+x
                 for i,y in enumerate(out):
                     index=offset+i;sink(index,y[None]);
                     with (root/f'{n}.progress').open('a',encoding='ascii') as f:f.write(f'{index+1} {time.perf_counter():.9f}\n')
                 del out
-            result=dict(backend='SM8.x isolated',frames=len(frames),tiles_per_frame=tiles,groups=groups,stage_host_wall_s=stages,accelerated_vae_calls=counts,transformer_execution=tc,selected=s.config(),qualification_reused=row.get('reused',False),matched_baseline_wall_s=row['baseline_wall_s'],matched_selected_wall_s=row['selected_wall_s'],child_input_load_s=load_wall,renderer_wall_s=render_wall,renderer_fps=len(frames)/render_wall,child_session_call_s=time.perf_counter()-start,transport=sink_report(sink,expected))
+            result=dict(backend='SM8.x isolated',frames=len(frames),tiles_per_frame=tiles,groups=groups,stage_host_wall_s=stages,stage_cuda_event_ms=gpu_stages,accelerated_vae_calls=counts,transformer_execution=tc,selected=s.config(),decoder_compute_policy=('selective FP8 QDQ with FP16 boundary; native tactic not independently verified' if 'fp8-local' in s.variants.get('decode','') else 'FP16-boundary TensorRT' if 'decode' in s.engines else 'portable VAE'),qualification_reused=row.get('reused',False),matched_baseline_wall_s=row['baseline_wall_s'],matched_selected_wall_s=row['selected_wall_s'],child_input_load_s=load_wall,renderer_wall_s=render_wall,renderer_fps=len(frames)/render_wall,child_session_call_s=time.perf_counter()-start,transport=sink_report(sink,expected))
             if sink.count!=len(frames):raise RuntimeError('Incomplete SM8.x output transport')
             del sink,frames
             prod.atomic_json(root/f'{n}.json',result);n+=1

@@ -130,7 +130,7 @@
       ],
       "size": [
         525,
-        374
+        399
       ],
       "flags": {},
       "order": 12,
@@ -313,6 +313,26 @@
             "name": "generate_report"
           },
           "link": null
+        },
+        {
+          "localized_name": "advanced_benchmark",
+          "name": "advanced_benchmark",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "advanced_benchmark"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "unrestricted_rtx_speedups",
+          "name": "unrestricted_rtx_speedups",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "unrestricted_rtx_speedups"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -362,6 +382,8 @@
         "Balanced (recommended)",
         "FP8 (Fast, default)",
         "Auto (Kitchen preferred)",
+        false,
+        false,
         false
       ],
       "widgets_values_named": {
@@ -378,7 +400,9 @@
         "allow_dependency_setup": true,
         "target_policy": "Balanced (recommended)",
         "decoder_precision": "FP8 (Fast, default)",
-        "attention_backend": "Auto (Kitchen preferred)"
+        "attention_backend": "Auto (Kitchen preferred)",
+        "generate_report": false,
+        "advanced_benchmark": false
       }
     },
     {

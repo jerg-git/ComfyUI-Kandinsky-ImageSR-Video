@@ -8,7 +8,7 @@ import torch.nn.functional as F
 from .spatial import grouped_tile_plan, explicit_tile_plan
 
 @torch.inference_mode()
-def grouped_device(upstream, model, vae, image, factor, creativity, overlap, sync, interrupt, log, group_size=1, rectangular=False, capture=None, conditioning_factor=None, transformer_fn=None, vae_batch=1, vae_decode_batch=None, private_transformer=None, record_group_wall=False, tile_hw=None, placement=None, blend_window=None, progress=None, work=None):
+def grouped_device(upstream, model, vae, image, factor, creativity, overlap, sync, interrupt, log, group_size=1, rectangular=False, capture=None, conditioning_factor=None, transformer_fn=None, vae_batch=1, vae_decode_batch=None, private_transformer=None, record_group_wall=False, tile_hw=None, placement=None, blend_window=None, progress=None, work=None, profile_gpu=False, async_download=False):
     """Device-resident variant of alpha6 spatial.grouped; bounded output storage."""
     import comfy.model_management as mm
     import comfy.utils
@@ -40,9 +40,17 @@ def grouped_device(upstream, model, vae, image, factor, creativity, overlap, syn
     stages=defaultdict(float)
     outputs=[]
     loads=0
+    events=[]
+    profile_gpu=bool(profile_gpu and work.type=='cuda')
+    if async_download and work.type!='cuda':raise RuntimeError('Async download requires CUDA staging')
     def measure(name,fn):
         tick=time.perf_counter()
+        timed=profile_gpu and name not in ('encode_barrier','transformer_barrier','decode_barrier','model_manager')
+        if timed:
+            a=torch.cuda.Event(enable_timing=True);b=torch.cuda.Event(enable_timing=True);a.record(torch.cuda.current_stream(work))
         value=fn()
+        if timed:
+            b.record(torch.cuda.current_stream(work));events.append((name,a,b))
         stages[name]+=time.perf_counter()-tick
         return value
     def barrier(name): measure(name,lambda:sync(device))
@@ -106,6 +114,7 @@ def grouped_device(upstream, model, vae, image, factor, creativity, overlap, syn
                 vel=measure('transformer',lambda:(transformer_fn(core,z.to(device,torch.float32),ti) if transformer_fn is not None else core(z.to(device,torch.float32),ti)).float().to(work,torch.float32))
                 entries[i]=(j,r,c,top,left,z-float(t)*vel)
             barrier('transformer_barrier')
+        pending_downloads=[]
         for j in range(len(group)):
             acc=torch.zeros(ph*factor,pw*factor,3,device=work,dtype=torch.float32)
             weights=torch.zeros(ph*factor,pw*factor,1,device=work,dtype=torch.float32)
@@ -124,9 +133,20 @@ def grouped_device(upstream, model, vae, image, factor, creativity, overlap, syn
                     acc[y0:y0+th,x0:x0+tw]+=out*win
                     weights[y0:y0+th,x0:x0+tw]+=win
                     if bar is not None:bar.update(1)
-            outputs.append(measure('frame_download',lambda:(acc/weights.clamp_min(1e-6))[:h*factor,:w*factor].to('cpu',torch.float32)))
-            if progress is not None:progress(len(outputs),len(image))
+            normalized=measure('normalize',lambda:(acc/weights.clamp_min(1e-6))[:h*factor,:w*factor])
+            if async_download:
+                dst=torch.empty(normalized.shape,dtype=torch.float32,device='cpu',pin_memory=True)
+                measure('frame_download',lambda:dst.copy_(normalized,non_blocking=True))
+                pending_downloads.append((dst,normalized)) # retain source until group barrier
+            else:
+                outputs.append(measure('frame_download',lambda:normalized.to('cpu',torch.float32)))
+                if progress is not None:progress(len(outputs),len(image))
         barrier('decode_barrier')
+        if async_download:
+            for dst,_ in pending_downloads:
+                outputs.append(dst.clone()) # ordinary CPU storage; bounded pinned staging
+                if progress is not None:progress(len(outputs),len(image))
+            pending_downloads.clear()
         if hasattr(vae,'close_acceleration'):vae.close_acceleration()
         if record_group_wall:group_wall.append({'frames':len(group),'wall_s':time.perf_counter()-group_start})
     dtype_fn=getattr(mm,'intermediate_dtype',None)
@@ -136,5 +156,7 @@ def grouped_device(upstream, model, vae, image, factor, creativity, overlap, syn
         out=torch.cat((out,a.movedim(1,-1).to(out)),dim=-1)
     sync(device)
     wall=time.perf_counter()-start
-    return out,{'backend':'RTX device staging','tile_hw':[th,tw],'group_size':group_size,'wall_s':wall,'fps':len(image)/wall,'frames':len(image),'tiles_per_frame':n,'positions':[list(tops),list(lefts)],'stage_host_wall_s':dict(stages),'explicit_transformer_load_calls':loads,**({'group_wall':group_wall} if record_group_wall else {}),'work_device':str(work),'note':'GPU FP32 spatial arithmetic; VAE wrappers retain normal model management. Stage host times include enqueue/wait, not isolated kernel time.'}
+    gpu_ms=defaultdict(float)
+    for name,a,b in events:gpu_ms[name]+=a.elapsed_time(b)
+    return out,{'backend':'RTX device staging','tile_hw':[th,tw],'group_size':group_size,'wall_s':wall,'fps':len(image)/wall,'frames':len(image),'tiles_per_frame':n,'positions':[list(tops),list(lefts)],'stage_host_wall_s':dict(stages),**({'stage_cuda_event_ms':dict(gpu_ms),'event_timing_scope':'current-stream elapsed spans including dependent work; not isolated kernel busy time'} if profile_gpu else {}),'async_download':bool(async_download),'explicit_transformer_load_calls':loads,**({'group_wall':group_wall} if record_group_wall else {}),'work_device':str(work),'note':'GPU FP32 spatial arithmetic; VAE wrappers retain normal model management. Stage host times include enqueue/wait, not isolated kernel time.'}
 

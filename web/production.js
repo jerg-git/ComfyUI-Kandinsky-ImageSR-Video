@@ -21,6 +21,7 @@ app.registerExtension({
                 custom_overlap: value('overlap_preset') === 'Custom',
                 allow_dependency_setup: value('acceleration') === 'Automatic (recommended)',
                 decoder_precision: value('acceleration') === 'Automatic (recommended)',
+                unrestricted_rtx_speedups: value('acceleration') === 'Automatic (recommended)',
             };
             for (const [name, visible] of Object.entries(show)) {
                 const w = get(name);
@@ -42,7 +43,7 @@ app.registerExtension({
         }
         nodeType.prototype.onNodeCreated = function (...args) {
             const result = created?.apply(this, args);
-            const labels = {fps_mode:'Frame rate',custom_fps:'Custom FPS',upscale_by:'Upscale factor',output_size:'Output resolution',target_height:'Output height',target_policy:'Target processing',custom_height:'Custom output height (px)',creativity:'Creativity',overlap_preset:'Upscale tile overlap (relative)',custom_overlap:'Custom overlap (fraction)',acceleration:'Acceleration',allow_dependency_setup:'Automatic dependency setup',decoder_precision:'Decoder precision',attention_backend:'Portable attention',generate_report:'Generate diagnostic report',native_attention_test:'Native attention test'};
+            const labels = {fps_mode:'Frame rate',custom_fps:'Custom FPS',upscale_by:'Upscale factor',output_size:'Output resolution',target_height:'Output height',target_policy:'Target processing',custom_height:'Custom output height (px)',creativity:'Creativity',overlap_preset:'Upscale tile overlap (relative)',custom_overlap:'Custom overlap (fraction)',acceleration:'Acceleration',allow_dependency_setup:'Automatic dependency setup',decoder_precision:'Decoder precision',attention_backend:'Portable attention',generate_report:'Basic diagnostic report (instant)',advanced_benchmark:'Advanced benchmark report (requires extra time)',unrestricted_rtx_speedups:'Unrestricted RTX 30/40-Series Speedups (Experimental)',native_attention_test:'Native attention test'};
             for (const w of this.widgets || []) if (labels[w.name]) w.label = labels[w.name];
             for (const name of ['fps_mode', 'output_size', 'target_height', 'overlap_preset', 'acceleration']) {
                 const w = this.widgets?.find(w => w.name === name);
