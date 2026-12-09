@@ -6,6 +6,10 @@ Full-neural video upscaling and same-resolution detailing with [Kandinsky ImageS
 
 Before (left) and after (right) frames from video processing. Click any image to view the original 3840 × 2160 comparison.
 
+**Interview footage, facial detail and fabric**
+
+[![Interview footage, facial detail and fabric: before on left, after on right](docs/comparisons/clip2-comparison_0001.jpg)](docs/comparisons/clip2-comparison_0001.jpg?raw=true)
+
 **Sloth fur and tree texture**
 
 [![Sloth fur and tree texture: before on left, after on right](docs/comparisons/clip3-comparison_0002.jpg)](docs/comparisons/clip3-comparison_0002.jpg?raw=true)
@@ -16,10 +20,6 @@ Before (left) and after (right) frames from video processing. Click any image to
 **Stage lighting, hair and costume detail**
 
 [![Stage lighting, hair and costume detail: before on left, after on right](docs/comparisons/clip1-comparison_0001.jpg)](docs/comparisons/clip1-comparison_0001.jpg?raw=true)
-
-**Interview footage, facial detail and fabric**
-
-[![Interview footage, facial detail and fabric: before on left, after on right](docs/comparisons/clip2-comparison_0001.jpg)](docs/comparisons/clip2-comparison_0001.jpg?raw=true)
 
 **Bird feathers and foliage**
 
