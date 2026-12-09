@@ -1,3 +1,19 @@
+# v0.2.3 — Adaptive Balanced Tile Overlap
+
+- Native Blackwell Balanced overlap now flexes from 6.25% down to no less than 5%, **only if this removes whole neural tiles**. The planner chooses the highest feasible overlap achieving the smallest grid within that band.
+- Avoids disproportionate slowdowns at tile-count boundaries. Example: 704x1280 input to 3927x2160 output (3928-pixel padded width) now plans 12 instead of 15 tiles: **20% less tile work, up to 25% higher tile-dominated throughput**. This is a geometry-derived estimate, not a measured v0.2.3 FPS result.
+- Exact output dimensions, source conditioning, model precision, neural tile size, grid cancellation and existing seam blending remain unchanged. Every output pixel is covered by neural tiles; no frame skipping.
+- Exact UHD and other geometries that cannot save tiles retain the existing layout. Custom, Efficient, Conservative, Maximum quality and portable/Ampere/Ada routes retain their original behavior. Use Custom 0.0625 for the previous fixed-overlap behavior, or Conservative if seams are visible.
+- Existing compatible qualification profiles and engines are retained. No workflow edits or new dependencies. This release is based on stable v0.2.2, not the experimental transformer branch.
+
+**Validation:** CPU geometry, blending, route selection, cache identity and continuation tests passed. The reduced overlap changes tile context, so perceptual seam quality and actual GPU throughput await field validation. Diagnostic reports and logs include the effective overlap and tile savings when applied.
+
+Upgrade by replacing the existing custom-node folder, retaining your ComfyUI user/cache directory, and restarting ComfyUI.
+
+For previous release details and measured RTX 40-series acceleration results, see the README and the v0.2.2 release history below.
+
+---
+
 # v0.2.2 — Reliable unrestricted acceleration selection
 
 A focused RTX 30/40-series qualification and cache update, building on v0.2.1's measured acceleration gains.

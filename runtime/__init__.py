@@ -1,5 +1,5 @@
 """Kandinsky ImageSR Video — independent LVNodes companion."""
-VERSION = '0.2.2'
+VERSION = '0.2.3'
 from .production_controls import KandinskyImageSRUniversal
 NODE_CLASS_MAPPINGS = {'KandinskyImageSRUniversal': KandinskyImageSRUniversal}
 NODE_DISPLAY_NAME_MAPPINGS = {'KandinskyImageSRUniversal': 'Kandinsky ImageSR Video'}

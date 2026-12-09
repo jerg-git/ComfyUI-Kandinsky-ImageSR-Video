@@ -2,7 +2,9 @@
 
 Full-neural video upscaling and same-resolution detailing with [Kandinsky ImageSR 2.0 Prune 2.7B](https://huggingface.co/lvladikov/Kandinsky-ImageSR-2.0-Prune-2.7B). An independent LVNodes companion with one hardware-adaptive workflow, VHS Meta Batch support and audio passthrough. Every frame receives neural inference.
 
-## v0.2.2
+## v0.2.3
+
+- Blackwell Balanced overlap: reduce nominal 6.25% only when a lower overlap (at least 5%) removes whole neural tiles. Exact output size, precision and model unchanged. Custom, Efficient, Conservative, Maximum quality and portable paths retain their original behavior.
 
 - RTX 30/40-series: automatic, locally qualified TensorRT VAE, transformer, staging, PCA, selective Ada FP8 and CUDA graph speedups. Optional unrestricted numerical quality screening, off by default.
 - Blackwell: qualified native NVFP4/Sage3/TensorRT acceleration, source-preserving Balanced scaling and adaptive grid cancellation.
@@ -10,7 +12,7 @@ Full-neural video upscaling and same-resolution detailing with [Kandinsky ImageS
 
 See [release notes](RELEASE_NOTES.md) for details and validation limits.
 
-**RTX 40-series performance:** In v0.2.1, an RTX 4080 tester measured 1.287 FPS delivery (~0.78 s/frame), excluding qualification, versus a historical 2.91 s/frame in v0.1.1 on the same 1408x832 to 1828x1080 workload: **3.75x throughput (+275%)**, with no visible degradation reported versus Alpha11. An RTX 4060 Ti achieved 2.85x matched throughput versus the upstream reference at 1964x1080 with guarded PCA active. These are measured v0.2.1 results, not new v0.2.2 benchmarks or universal guarantees. See [release notes](RELEASE_NOTES.md).
+**RTX 40-series performance:** In v0.2.1, an RTX 4080 tester measured 1.287 FPS delivery (~0.78 s/frame), excluding qualification, versus a historical 2.91 s/frame in v0.1.1 on the same 1408x832 to 1828x1080 workload: **3.75x throughput (+275%)**, with no visible degradation reported versus Alpha11. An RTX 4060 Ti achieved 2.85x matched throughput versus the upstream reference at 1964x1080 with guarded PCA active. These are measured v0.2.1 results, not new v0.2.3 benchmarks or universal guarantees. See [release notes](RELEASE_NOTES.md).
 
 ## Installation / upgrade
 
@@ -36,7 +38,7 @@ Choose Video Input Method 1 for a local path or 2 for upload. Keep the shared se
 | Output resolution | Specified output height; preserves aspect ratio |
 | Based on upscale factor | 1x detailing, 2x or 4x |
 | Creativity | 4 |
-| Tile overlap | Balanced (6.25%) |
+| Tile overlap | Balanced (6.25%; native Blackwell flexes to 5% only to save tiles) |
 | Acceleration | Automatic |
 | Target quality | Balanced |
 | Decoder precision | FP8 (Fast, default); try FP16 if visible tonal banding. Ada FP16 excludes FP8 challengers. |

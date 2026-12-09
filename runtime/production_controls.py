@@ -5,6 +5,7 @@ import torch.nn.functional as F
 from . import hardware
 from .production import KandinskyImageSRProduction
 from .production_geometry import TARGET_POLICIES
+from .adaptive_overlap import BALANCED_REQUEST
 
 HEIGHTS=('480p','720p','1080p','1440p','2160p (4K)','3456p (6K)','4320p (8K)','Custom')
 OVERLAPS={'Efficient':.03125,'Balanced (default)':.0625,'Conservative':.125}
@@ -26,7 +27,7 @@ CONTROL_TOOLTIPS={
     'target_height': 'Choose an output height preset, or Custom to enter an exact height. Width follows the source aspect ratio. Higher resolutions generally cost more time and memory.',
     'custom_height': 'Exact output height in pixels. Width is calculated from the source aspect ratio. Larger targets may require more tiles and memory.',
     'creativity': 'Controls how freely the model reconstructs detail (0-8). Lower values favor source fidelity; higher values may add detail but also invent textures. Start at 4.',
-    'overlap_preset': 'Efficient (3.125%) reduces overlap work; Balanced (6.25%) is the tested default; Conservative (12.5%) may help visible tile seams but can increase tile count and runtime. Custom accepts an exact fraction.',
+    'overlap_preset': 'Efficient (3.125%) reduces overlap work; Balanced (6.25%) is the default; the native Blackwell renderer may reduce it to no less than 5% if this eliminates tiles (Balanced target policy only); Conservative (12.5%) may help visible tile seams but can increase tile count and runtime. Custom accepts an exact fraction.',
     'custom_overlap': 'Fraction of tile overlap, from 0 to 0.5. For example, 0.0625 means 6.25%. Increasing overlap may reduce seams but can add work.',
     'acceleration': 'Automatic uses qualified native acceleration when supported, otherwise a compatible renderer. Compatibility mode uses the portable renderer and can be substantially slower. Choose it for troubleshooting or unsupported native setups.',
     'allow_dependency_setup': 'Allow verified acceleration dependencies to be downloaded into an isolated local cache. Local only disables these downloads; existing compatible dependencies can still be reused.',
@@ -107,4 +108,7 @@ class KandinskyImageSRUniversal(KandinskyImageSRProduction):
             from . import video as v
             v.log('WARNING: VAE checkpoint could not be inferred; using compatibility mode. Connect a direct VAELoader to enable native acceleration.')
             backend=hardware.STANDARD
-        return super().upscale(model,vae,image,checkpoint,FPS_PRESETS.get(fps_mode,custom_fps),audio=audio,meta_batch=meta_batch,video_info=video_info,prompt=prompt,unique_id=unique_id,upscale_by=upscale_by,creativity=creativity,overlap=overlap,size_mode=mode,output_width=0,output_height=height,acceleration=backend,playback_override=fps_mode!='Source',strict_native=True,target_policy=target_policy,decoder_precision=decoder_precision)
+        token= BALANCED_REQUEST.set(overlap_preset=='Balanced (default)')
+        try:
+            return super().upscale(model,vae,image,checkpoint,FPS_PRESETS.get(fps_mode,custom_fps),audio=audio,meta_batch=meta_batch,video_info=video_info,prompt=prompt,unique_id=unique_id,upscale_by=upscale_by,creativity=creativity,overlap=overlap,size_mode=mode,output_width=0,output_height=height,acceleration=backend,playback_override=fps_mode!='Source',strict_native=True,target_policy=target_policy,decoder_precision=decoder_precision)
+        finally:BALANCED_REQUEST.reset(token)

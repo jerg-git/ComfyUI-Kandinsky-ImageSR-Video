@@ -10,6 +10,7 @@ from .rtx_runtime import discover, inside
 from .standalone import unload_managed
 from .production_geometry import plan,layout,MODES,TILE,native_detail_plan,valid_chunk,native_target_plan,production_target_plan,TARGET_POLICIES
 from . import hardware
+from .adaptive_overlap import BALANCED_REQUEST, native_overlap_plan
 from .execution import RestoreFailure
 from . import universal_decoder as ud
 
@@ -38,11 +39,19 @@ def stamp(path):
 
 def source_hashes():
     here=Path(__file__).parent
-    names=('native_video.py','grid_cancel.py','segmented_sage.py','sage_backend.py','packed_replica.py','transformer_accel.py','quantized.py','pipeline_engine.py','frontier055.py','consolidation.py','production.py','production_worker.py','production_geometry.py','hardware.py','parallel_benchmark.py','rtx_runtime.py','private_runtime.py','setup_worker.py','sage_setup.py','production_controls.py','production_progress.py','spatial.py','lifecycle.py','production_transport.py','setup_progress.py','production_diagnostics.py','runtime_data/precision_policy.json','runtime_data/final_vae_policies.json','runtime_data/frozen_vae_assignments.json','runtime_data/strong_vae_assignments.json','universal_decoder.py','rtx_vae.py','fp8_vae.py','runtime_data/universal_decoder_v1.bin','full_graph_probe.py')
+    names=('native_video.py','grid_cancel.py','segmented_sage.py','sage_backend.py','packed_replica.py','transformer_accel.py','quantized.py','pipeline_engine.py','frontier055.py','consolidation.py','production.py','production_worker.py','production_geometry.py','adaptive_overlap.py','hardware.py','parallel_benchmark.py','rtx_runtime.py','private_runtime.py','setup_worker.py','sage_setup.py','production_controls.py','production_progress.py','spatial.py','lifecycle.py','production_transport.py','setup_progress.py','production_diagnostics.py','runtime_data/precision_policy.json','runtime_data/final_vae_policies.json','runtime_data/frozen_vae_assignments.json','runtime_data/strong_vae_assignments.json','universal_decoder.py','rtx_vae.py','fp8_vae.py','runtime_data/universal_decoder_v1.bin','full_graph_probe.py')
     current={n:hashlib.sha256((here/n).read_bytes()).hexdigest() for n in names}
     return report_only_identity(here,current,"native")
 
 def report_only_identity(here,current,kind):
+    # Exact full-map alias for this bounded native geometry policy. Engine and
+    # calibration inputs are unchanged; all other code edits invalidate normally.
+    if kind=='native':
+        try:
+            aliases=json.loads((here/'runtime_data'/'v023_overlap_identity.json').read_text(encoding='utf-8'))
+            for alias in aliases:
+                if current==alias['current']:return alias['previous']
+        except (OSError,ValueError,KeyError,TypeError):pass
     # Exact full-map alias for this diagnostics-only update; changed neural or runtime code invalidates normally.
     try:
         aliases=json.loads((here/"runtime_data"/"alpha9a_report_identity.json").read_text(encoding="utf-8"))[kind]
@@ -554,7 +563,7 @@ class KandinskyImageSRProduction:
             try:requeue=int(prompt[str(meta_batch.unique_id)]['inputs'].get('requeue',0))
             except (TypeError,KeyError,AttributeError,ValueError):raise RuntimeError('Cannot verify VHS requeue; restart with bundled workflow')
         owner=(id(meta_batch),uid)
-        sig=(id(model.patcher.model),id(vae.patcher.model),vae_checkpoint,fps,source_fps,str(device),geom,acceleration,strict_native,decoder_precision,diagnostics_enabled())
+        sig=(id(model.patcher.model),id(vae.patcher.model),vae_checkpoint,fps,source_fps,str(device),geom,acceleration,strict_native,decoder_precision,diagnostics_enabled(),BALANCED_REQUEST.get())
         if requeue==0:
             if strict_native and size_mode=='Direct target':
                 v.log(f'Target {geom["output_hw"][1]}x{geom["output_hw"][0]} | ratio {geom["output_hw"][0]/geom["source_hw"][0]:.3f}x | automatic conditioning {geom["conditioning"]}x')
@@ -593,6 +602,10 @@ class KandinskyImageSRProduction:
                     except (TypeError,KeyError,IndexError,ValueError) as e:raise ValueError('Native requires direct matching VAELoader') from e
                     profile=prepare_native(user,model,vae,image,vae_checkpoint,upstream,folder_paths,acceleration,decoder_precision=decoder_precision)
                     native_geom=production_target_plan(geom,target_policy) if strict_native else geom
+                    native_geom=native_overlap_plan(native_geom,strict_native and BALANCED_REQUEST.get(),target_policy)
+                    if 'adaptive_overlap' in native_geom:
+                        flex=native_geom['adaptive_overlap']
+                        v.log(f'Balanced adaptive overlap: {flex["requested"]:.2%} -> {flex["effective"]:.4%} | {flex["original_tiles"]} -> {flex["effective_tiles"]} tiles/frame')
                     native_geom=dict(native_geom,grid_cancel=os.environ.get('KANDINSKY_GRID_CANCEL','1')!='0')
                     v.log('Adaptive grid correction: '+('on' if native_geom['grid_cancel'] else 'off (environment override)'))
                     profile['config']['production_geometry']=native_geom
@@ -621,7 +634,7 @@ class KandinskyImageSRProduction:
             if state['backend']=='native':
                 ng=state['native_geometry']
                 if ng.get('detail_strategy')=='2x-area':v.log('Detail enhancement: internal 2x neural processing, area downsample to source size')
-                if ng.get('target_decision'):v.log(f'Target strategy: {ng["target_decision"]} | internal {ng["neural_hw"][1]}x{ng["neural_hw"][0]} | conditioning {ng["conditioning"]}x | tiles {ng["direct_tiles"]} direct / {ng["native_scale_tiles"]} native-scale')
+                if ng.get('target_decision'):v.log(f'Target strategy: {ng["target_decision"]} | internal {ng["neural_hw"][1]}x{ng["neural_hw"][0]} | conditioning {ng["conditioning"]}x | nominal-overlap tiles {ng["direct_tiles"]} direct / {ng["native_scale_tiles"]} native-scale')
                 v.log('Native worker: loading packed weights, warming kernels and capturing graphs before first frame')
         if ACTIVE is None or ACTIVE['owner']!=owner or ACTIVE['signature']!=sig or ACTIVE['next']!=requeue:raise RuntimeError('Missing or out-of-order production session; restart video (no silent continuation)')
         state=ACTIVE
