@@ -2,6 +2,33 @@
 
 Full-neural video upscaling and same-resolution detailing with [Kandinsky ImageSR 2.0 Prune 2.7B](https://huggingface.co/lvladikov/Kandinsky-ImageSR-2.0-Prune-2.7B). An independent LVNodes companion with one hardware-adaptive workflow, VHS Meta Batch support and audio passthrough. Every frame receives neural inference.
 
+## Quality comparisons
+
+Before (left) and after (right) frames from video processing. Click any image to view the original 3840 × 2160 comparison.
+
+**Sloth fur and tree texture**
+
+[![Sloth fur and tree texture: before on left, after on right](docs/comparisons/clip3-comparison_0002.jpg)](docs/comparisons/clip3-comparison_0002.jpg?raw=true)
+
+<details>
+<summary>More comparison frames</summary>
+
+**Stage lighting, hair and costume detail**
+
+[![Stage lighting, hair and costume detail: before on left, after on right](docs/comparisons/clip1-comparison_0001.jpg)](docs/comparisons/clip1-comparison_0001.jpg?raw=true)
+
+**Interview footage, facial detail and fabric**
+
+[![Interview footage, facial detail and fabric: before on left, after on right](docs/comparisons/clip2-comparison_0001.jpg)](docs/comparisons/clip2-comparison_0001.jpg?raw=true)
+
+**Bird feathers and foliage**
+
+[![Bird feathers and foliage: before on left, after on right](docs/comparisons/clip3-comparison_0001.jpg)](docs/comparisons/clip3-comparison_0001.jpg?raw=true)
+
+</details>
+
+<!-- VIDEO COMPARISON: paste the GitHub user-attachments video URL here on its own line, outside this comment. -->
+
 ## v0.2.3
 
 - Blackwell Balanced overlap: reduce nominal 6.25% only when a lower overlap (at least 5%) removes whole neural tiles. Exact output size, precision and model unchanged. Custom, Efficient, Conservative, Maximum quality and portable paths retain their original behavior.

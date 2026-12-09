@@ -1,0 +1,3 @@
+# README gallery is repository-only media.
+/docs/comparisons export-ignore
+/docs/comparisons/** export-ignore
